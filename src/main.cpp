@@ -152,12 +152,12 @@ void updateParticles() {
   }
   
   // Update all active comets
-  int stepTime = (int)(abs(COMET_SPEED_SECONDS) * 1000000 / NUM_STRIPS);
+  unsigned long stepTime = (unsigned long)(abs(COMET_SPEED_SECONDS) * 1000.0 / NUM_STRIPS);
   
   for (int i = 0; i < MAX_COMETS; i++) {
     if (comets[i].active) {
       // Check if it's time for next step
-      if (currentTime - comets[i].lastStepTime >= stepTime / 1000) {
+      if (currentTime - comets[i].lastStepTime >= stepTime) {
         comets[i].step++;
         comets[i].lastStepTime = currentTime;
         
@@ -245,28 +245,17 @@ void setup() {
   initializeParticles();
 }
 
-#define RED    0xFF0000
-#define GREEN  0x00FF00
-#define BLUE   0x0000FF
-#define YELLOW 0xFFFF00
-#define PINK   0xFF1088
-#define ORANGE 0xE05800
-#define WHITE  0xFFFFFF
-
-// Less intense...
-/*
-#define RED    0x160000
-#define GREEN  0x001600
-#define BLUE   0x000016
-#define YELLOW 0x101400
-#define PINK   0x120009
-#define ORANGE 0x100400
-#define WHITE  0x101010
-*/
-
 void loop() {
-  updateParticles();
-  renderParticles();
+  static unsigned long lastFrameTime = 0;
+  const unsigned long FRAME_INTERVAL = 16; // ~60 FPS (16ms between frames)
   
-  delay(16); // ~60 FPS for smooth rendering
+  unsigned long currentTime = millis();
+  
+  if (currentTime - lastFrameTime >= FRAME_INTERVAL) {
+    updateParticles();
+    renderParticles();
+    lastFrameTime = currentTime;
+  }
+  
+  // Optionally yield to other processes or do other non-time-critical work here
 }
