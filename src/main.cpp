@@ -44,7 +44,7 @@ const int ledsPerStrip = 120;
 const int NUM_STRIPS = 8;
 
 // Rainbow Comet Configuration
-const float COMET_SPEED_SECONDS = 0.3;  // Time for comet to cross one strip
+const float COMET_SPEED_SECONDS = -0.3;  // Time for comet to cross one strip (negative = reverse direction)
 const int TAIL_LENGTH = 10;              // Length of trailing tail
 const int TWINKLE_INTENSITY = 3;        // Random brightness variation (0-5)
 const bool LOOP_COMET = true;           // Whether comet should loop continuously
@@ -79,19 +79,26 @@ int getRainbowColor(int position, int brightness) {
 }
 
 void rainbowComet() {
-  int wait = (int)(COMET_SPEED_SECONDS * 1000000 / NUM_STRIPS);
+  int wait = (int)(abs(COMET_SPEED_SECONDS) * 1000000 / NUM_STRIPS);
+  bool reverse = COMET_SPEED_SECONDS < 0;
   
   do {
-    for (int strip = 0; strip < NUM_STRIPS + TAIL_LENGTH; strip++) {
+    for (int step = 0; step < NUM_STRIPS + TAIL_LENGTH; step++) {
       leds.show();
       
       for (int trail = 0; trail < TAIL_LENGTH; trail++) {
-        int currentStrip = strip - trail;
-        if (currentStrip >= 0 && currentStrip < NUM_STRIPS) {
+        int strip;
+        if (reverse) {
+          strip = (NUM_STRIPS - 1) - step + trail;
+        } else {
+          strip = step - trail;
+        }
+        
+        if (strip >= 0 && strip < NUM_STRIPS) {
           int baseBrightness = 255 - (trail * 255 / TAIL_LENGTH);
           
           for (int led = 0; led < ledsPerStrip; led++) {
-            int pixelIndex = currentStrip * ledsPerStrip + led;
+            int pixelIndex = strip * ledsPerStrip + led;
             
             if (trail == 0) {
               leds.setPixel(pixelIndex, 0xFFFFFF);
@@ -104,7 +111,13 @@ void rainbowComet() {
           }
         }
         
-        int clearStrip = strip - TAIL_LENGTH;
+        int clearStrip;
+        if (reverse) {
+          clearStrip = (NUM_STRIPS - 1) - step + TAIL_LENGTH;
+        } else {
+          clearStrip = step - TAIL_LENGTH;
+        }
+        
         if (clearStrip >= 0 && clearStrip < NUM_STRIPS) {
           for (int led = 0; led < ledsPerStrip; led++) {
             int pixelIndex = clearStrip * ledsPerStrip + led;
