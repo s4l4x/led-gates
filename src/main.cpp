@@ -41,6 +41,13 @@
 #include <OctoWS2811.h>
 
 const int ledsPerStrip = 120;
+const int NUM_STRIPS = 8;
+
+// Rainbow Comet Configuration
+const float COMET_SPEED_SECONDS = 0.3;  // Time for comet to cross one strip
+const int TAIL_LENGTH = 10;              // Length of trailing tail
+const int TWINKLE_INTENSITY = 3;        // Random brightness variation (0-5)
+const bool LOOP_COMET = true;           // Whether comet should loop continuously
 
 DMAMEM int displayMemory[ledsPerStrip*6];
 int drawingMemory[ledsPerStrip*6];
@@ -56,6 +63,59 @@ void colorWipe(int color, int wait)
     leds.show();
     delayMicroseconds(wait);
   }
+}
+
+
+int getRainbowColor(int position, int brightness) {
+  int colors[] = {0xFF0000, 0xFF4000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x0080FF, 0x0000FF, 0x8000FF};
+  int colorIndex = position % 8;
+  int color = colors[colorIndex];
+  
+  int r = ((color >> 16) & 0xFF) * brightness / 255;
+  int g = ((color >> 8) & 0xFF) * brightness / 255;
+  int b = (color & 0xFF) * brightness / 255;
+  
+  return (r << 16) | (g << 8) | b;
+}
+
+void rainbowComet() {
+  int wait = (int)(COMET_SPEED_SECONDS * 1000000 / NUM_STRIPS);
+  
+  do {
+    for (int strip = 0; strip < NUM_STRIPS + TAIL_LENGTH; strip++) {
+      leds.show();
+      
+      for (int trail = 0; trail < TAIL_LENGTH; trail++) {
+        int currentStrip = strip - trail;
+        if (currentStrip >= 0 && currentStrip < NUM_STRIPS) {
+          int baseBrightness = 255 - (trail * 255 / TAIL_LENGTH);
+          
+          for (int led = 0; led < ledsPerStrip; led++) {
+            int pixelIndex = currentStrip * ledsPerStrip + led;
+            
+            if (trail == 0) {
+              leds.setPixel(pixelIndex, 0xFFFFFF);
+            } else {
+              int twinkle = random(256 - TWINKLE_INTENSITY * 30, 256);
+              int brightness = (baseBrightness * twinkle) / 256;
+              int rainbowColor = getRainbowColor(trail + led, brightness);
+              leds.setPixel(pixelIndex, rainbowColor);
+            }
+          }
+        }
+        
+        int clearStrip = strip - TAIL_LENGTH;
+        if (clearStrip >= 0 && clearStrip < NUM_STRIPS) {
+          for (int led = 0; led < ledsPerStrip; led++) {
+            int pixelIndex = clearStrip * ledsPerStrip + led;
+            leds.setPixel(pixelIndex, 0x000000);
+          }
+        }
+      }
+      
+      delayMicroseconds(wait);
+    }
+  } while (LOOP_COMET);
 }
 
 void setup() {
@@ -83,16 +143,5 @@ void setup() {
 */
 
 void loop() {
-  int microsec = 2000000 / leds.numPixels();  // change them all in 2 seconds
-
-  // uncomment for voltage controlled speed
-  // millisec = analogRead(A9) / 40;
-
-  colorWipe(RED, microsec);
-  colorWipe(GREEN, microsec);
-  colorWipe(BLUE, microsec);
-  colorWipe(YELLOW, microsec);
-  colorWipe(PINK, microsec);
-  colorWipe(ORANGE, microsec);
-  colorWipe(WHITE, microsec);
+  rainbowComet();
 }
