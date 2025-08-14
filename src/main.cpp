@@ -44,13 +44,24 @@
 const int ledsPerStrip = 100;
 const int NUM_STRIPS = 8;
 
-// Rainbow Comet Configuration
-const float COMET_SPEED_SECONDS = -0.3;  // Time for comet to cross one strip (negative = reverse direction)
-const float TAIL_LENGTH = 10.5;          // Length of trailing tail
+// Particle Comet Configuration  
+const int MAX_COMETS = 3;               // Maximum concurrent comets
+const float COMET_SPEED_SECONDS = 0.3;  // Time for comet to cross one strip
+const float TAIL_LENGTH = 10.5;         // Length of trailing tail in strips
 const float TWINKLE_INTENSITY = 5.0;    // Random brightness variation (0-5)
-const bool LOOP_COMET = true;           // Whether comet should loop continuously
-const float RANDOM_DELAY_MAX = 3.0;    // Max random delay between comets in seconds (0 = no randomization)
-const float RANDOM_DELAY_BIAS = 0.1;   // Bias towards shorter (0.1) or longer (0.9) delays (0.5 = no bias)
+const float COMET_SPAWN_RATE = 0.05;     // Average comets per second
+const float SPAWN_BIAS = 0.8;           // Bias towards more frequent (0.1) or less frequent (0.9) spawning
+const bool BIDIRECTIONAL = true;        // Allow comets from both ends
+
+struct CometParticle {
+  int step;                 // Current step position (like the original step)
+  bool reverse;             // Direction of movement
+  unsigned long lastStepTime; // When last step occurred
+  unsigned long birthTime;  // When particle was created
+  bool active;              // Whether particle is alive
+};
+
+CometParticle comets[MAX_COMETS];
 
 DMAMEM int displayMemory[ledsPerStrip*6];
 int drawingMemory[ledsPerStrip*6];
@@ -92,110 +103,146 @@ int getPlasmaColor(int position, int time, int brightness) {
   return (r << 16) | (g << 8) | b;
 }
 
-void rainbowComet() {
-  static bool inDelay = false;
-  static unsigned long delayEndTime = 0;
-  static bool cometActive = false;
-  
-  int wait = (int)(abs(COMET_SPEED_SECONDS) * 1000000 / NUM_STRIPS);
-  bool reverse = COMET_SPEED_SECONDS < 0;
+void initializeParticles() {
+  for (int i = 0; i < MAX_COMETS; i++) {
+    comets[i].active = false;
+  }
+}
+
+void spawnComet() {
+  // Find an inactive comet slot
+  for (int i = 0; i < MAX_COMETS; i++) {
+    if (!comets[i].active) {
+      comets[i].active = true;
+      comets[i].birthTime = millis();
+      comets[i].lastStepTime = millis();
+      
+      // Spawn position and direction
+      if (BIDIRECTIONAL && random(2)) {
+        // Spawn from right, move left
+        comets[i].step = 0;
+        comets[i].reverse = true;
+      } else {
+        // Spawn from left, move right  
+        comets[i].step = 0;
+        comets[i].reverse = false;
+      }
+      break;
+    }
+  }
+}
+
+void updateParticles() {
+  static unsigned long lastSpawnCheck = 0;
   unsigned long currentTime = millis();
   
-  // Handle random delay logic
-  if (RANDOM_DELAY_MAX > 0.0) {
-    // If we're in delay, just show black and wait
-    if (inDelay) {
-      if (currentTime < delayEndTime) {
-        // Clear all LEDs during delay
-        for (int i = 0; i < NUM_STRIPS * ledsPerStrip; i++) {
-          leds.setPixel(i, 0x000000);
-        }
-        leds.show();
-        delay(50);
-        return;
-      } else {
-        // Delay finished, start comet
-        inDelay = false;
-        cometActive = true;
-      }
-    }
+  // Check if we should spawn a new comet
+  if (currentTime - lastSpawnCheck > 100) { // Check every 100ms
+    float timeSinceSpawn = (currentTime - lastSpawnCheck) / 1000.0;
+    float spawnProbability = COMET_SPAWN_RATE * timeSinceSpawn;
     
-    // If no comet active and not in delay, start a new random delay
-    if (!cometActive && !inDelay) {
-      // Generate biased random delay
-      float randomValue = random(0, 1000) / 1000.0; // 0.0 to 1.0
-      float biasedValue = bias(randomValue, RANDOM_DELAY_BIAS);
-      float randomDelay = biasedValue * RANDOM_DELAY_MAX;
-      delayEndTime = currentTime + (unsigned long)(randomDelay * 1000);
-      inDelay = true;
-      return;
+    // Apply bias to spawn probability
+    float randomValue = random(0, 1000) / 1000.0;
+    float biasedValue = bias(randomValue, SPAWN_BIAS);
+    
+    if (biasedValue < spawnProbability) {
+      spawnComet();
+      lastSpawnCheck = currentTime;
     }
-  } else {
-    // No randomization, always active
-    cometActive = true;
   }
   
-  if (cometActive) {
-    int tailLengthInt = (int)(TAIL_LENGTH + 0.5); // Round to nearest int for loop bounds
-    for (int step = 0; step < NUM_STRIPS + tailLengthInt; step++) {
-      unsigned long currentTime = millis();
-      leds.show();
-      
-      for (int trail = 0; trail < tailLengthInt; trail++) {
-        int strip;
-        if (reverse) {
-          strip = (NUM_STRIPS - 1) - step + trail;
-        } else {
-          strip = step - trail;
-        }
+  // Update all active comets
+  int stepTime = (int)(abs(COMET_SPEED_SECONDS) * 1000000 / NUM_STRIPS);
+  
+  for (int i = 0; i < MAX_COMETS; i++) {
+    if (comets[i].active) {
+      // Check if it's time for next step
+      if (currentTime - comets[i].lastStepTime >= stepTime / 1000) {
+        comets[i].step++;
+        comets[i].lastStepTime = currentTime;
         
-        if (strip >= 0 && strip < NUM_STRIPS) {
-          float trailPos = (float)trail;
-          int baseBrightness = (int)(255.0 * (1.0 - (trailPos / TAIL_LENGTH)));
-          
-          for (int led = 0; led < ledsPerStrip; led++) {
-            int pixelIndex = strip * ledsPerStrip + led;
-            
-            if (trail == 0) {
-              leds.setPixel(pixelIndex, 0xFFFFFF);
-            } else {
-              int twinkleRange = (int)(TWINKLE_INTENSITY * 30.0);
-              int twinkle = random(256 - twinkleRange, 256);
-              int brightness = (baseBrightness * twinkle) / 256;
-              int plasmaColor = getPlasmaColor(trail + led + strip, currentTime, brightness);
-              leds.setPixel(pixelIndex, plasmaColor);
-            }
-          }
-        }
-        
-        int clearStrip;
-        if (reverse) {
-          clearStrip = (NUM_STRIPS - 1) - step + tailLengthInt;
-        } else {
-          clearStrip = step - tailLengthInt;
-        }
-        
-        if (clearStrip >= 0 && clearStrip < NUM_STRIPS) {
-          for (int led = 0; led < ledsPerStrip; led++) {
-            int pixelIndex = clearStrip * ledsPerStrip + led;
-            leds.setPixel(pixelIndex, 0x000000);
-          }
+        // Check if comet is finished
+        int tailLengthInt = (int)(TAIL_LENGTH + 0.5);
+        if (comets[i].step >= NUM_STRIPS + tailLengthInt) {
+          comets[i].active = false;
         }
       }
-      
-      delayMicroseconds(wait);
-    }
-    
-    // Comet finished, set up for next cycle
-    if (RANDOM_DELAY_MAX > 0.0) {
-      cometActive = false; // This will trigger a new random delay
     }
   }
+}
+
+void renderParticles() {
+  // Clear all LEDs
+  for (int i = 0; i < NUM_STRIPS * ledsPerStrip; i++) {
+    leds.setPixel(i, 0x000000);
+  }
+  
+  unsigned long currentTime = millis();
+  int tailLengthInt = (int)(TAIL_LENGTH + 0.5);
+  
+  // Render all active comets
+  for (int c = 0; c < MAX_COMETS; c++) {
+    if (!comets[c].active) continue;
+    
+    CometParticle &comet = comets[c];
+    
+    // Render comet using the original logic
+    for (int trail = 0; trail < tailLengthInt; trail++) {
+      int strip;
+      if (comet.reverse) {
+        strip = (NUM_STRIPS - 1) - comet.step + trail;
+      } else {
+        strip = comet.step - trail;
+      }
+      
+      if (strip >= 0 && strip < NUM_STRIPS) {
+        float trailPos = (float)trail;
+        int baseBrightness = (int)(255.0 * (1.0 - (trailPos / TAIL_LENGTH)));
+        
+        for (int led = 0; led < ledsPerStrip; led++) {
+          int pixelIndex = strip * ledsPerStrip + led;
+          
+          uint32_t color;
+          if (trail == 0) {
+            color = 0xFFFFFF; // Bright white head
+          } else {
+            int twinkleRange = (int)(TWINKLE_INTENSITY * 30.0);
+            int twinkle = random(256 - twinkleRange, 256);
+            int brightness = (baseBrightness * twinkle) / 256;
+            color = getPlasmaColor(trail + led + strip, currentTime, brightness);
+          }
+          
+          // Additive blending for overlapping comets
+          uint32_t existingColor = leds.getPixel(pixelIndex);
+          if (existingColor != 0) {
+            uint8_t r1 = (existingColor >> 16) & 0xFF;
+            uint8_t g1 = (existingColor >> 8) & 0xFF;
+            uint8_t b1 = existingColor & 0xFF;
+            
+            uint8_t r2 = (color >> 16) & 0xFF;
+            uint8_t g2 = (color >> 8) & 0xFF;
+            uint8_t b2 = color & 0xFF;
+            
+            r1 = min(255, r1 + r2);
+            g1 = min(255, g1 + g2);
+            b1 = min(255, b1 + b2);
+            
+            color = (r1 << 16) | (g1 << 8) | b1;
+          }
+          
+          leds.setPixel(pixelIndex, color);
+        }
+      }
+    }
+  }
+  
+  leds.show();
 }
 
 void setup() {
   leds.begin();
   leds.show();
+  initializeParticles();
 }
 
 #define RED    0xFF0000
@@ -218,5 +265,8 @@ void setup() {
 */
 
 void loop() {
-  rainbowComet();
+  updateParticles();
+  renderParticles();
+  
+  delay(16); // ~60 FPS for smooth rendering
 }
