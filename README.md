@@ -16,13 +16,13 @@ A PlatformIO-based Arduino project for Teensy 4.0 that creates particle comet ef
 ```
                     TEENSY 4.0 + OCTOWS2811 ADAPTER BOARD
                          ┌─────────────────┐
-                   3.3V──┤VIN              │
-                   GND───┤GND              │
-             LDR──┬──────┤D0               ├──┐
-                  │      │                 │  │
-               [10kΩ]    │                 │  │  OctoWS2811 Board
-                  │      │             D1  ├──┤  (All LED strips handled
-                 GND─────┤GND              │  │   internally via 74HCT245
+                         │                 │
+                         │                 │
+                         │                 ├──┐
+                         │                 │  │
+                         │                 │  │  OctoWS2811 Board
+                         │             D1  ├──┤  (All LED strips handled
+                         │                 │  │   internally via 74HCT245
                          │             D17 ├──┤   buffer & resistor networks)
                          │         SDA/D18 ├──┤  
                          │         SCL/D19 ├──┤  Available pins:
@@ -33,16 +33,40 @@ A PlatformIO-based Arduino project for Teensy 4.0 that creates particle comet ef
                     All other Teensy pins (D2-D16, D20-D21, etc.)
                     are used internally by OctoWS2811 board for LED control.
 
-Optical Sensor Voltage Divider:
-                     3.3V
-                      │
-                    [LDR] (10kΩ typical, varies with light)
-                      │
-        D0 ───────────┼─────── Sensor Reading (0-3.3V → 0-1023 ADC)
-                      │
-                   [10kΩ] (Fixed resistor)  
-                      │
-                     GND
+Optical Sensor Voltage Divider Circuit:
+```
+    Teensy 4.0             Voltage Divider Network
+    ┌─────────┐                   
+    │    3.3v ├───────────────────────┐
+    │         │                  ┌────┴────┐
+    │         │                  │   LDR   │ ← Light Dependent Resistor
+    │         │                  │100Ω-20kΩ│ (varies with light)
+    │         │                  └────┬────┘
+    │  17(A3) ├───────────────────────┤    
+    │         │                  ┌────┴───┐
+    │         │                  │  10kΩ  │
+    │         │                  │Resistor│
+    │         │                  └────┬───┘ 
+    │     GND ├───────────────────────┘
+    └─────────┘                       
+                                          
+                                          
+
+Light Level Response:
+┌─────────────────┬──────────────┬─────────────┬──────────────┐
+│ Light Condition │ LDR Value    │ Vout (approx)│ ADC Reading │
+├─────────────────┼──────────────┼─────────────┼──────────────┤
+│ Bright Sunlight │ ~100Ω        │ ~3.0V       │ ~930         │
+│ Room Light      │ ~1kΩ         │ ~2.7V       │ ~830         │
+│ Dim Light       │ ~10kΩ        │ ~1.65V      │ ~512         │
+│ Dark            │ ~20kΩ+       │ ~1.1V       │ ~340         │
+│ Complete Dark   │ >100kΩ       │ ~0.3V       │ ~93          │
+└─────────────────┴──────────────┴─────────────┴──────────────┘
+```
+
+**Voltage Divider Formula:** Vout = 3.3V × (R_pulldown / (R_LDR + R_pulldown))
+- Where R_pulldown = 10kΩ (fixed resistor)
+- R_LDR varies from ~100Ω (bright) to >100kΩ (dark)
 ```
 
 ## Pin Assignments
@@ -109,7 +133,7 @@ The 10kΩ fixed resistor provides optimal sensitivity across typical lighting co
 ## Software Configuration
 
 The optical sensor reading is integrated into the particle system and can be accessed via:
-- `OPTICAL_SENSOR_PIN` constant (A15)
+- `OPTICAL_SENSOR_PIN` constant (A10)
 - `readOpticalSensor()` function for current light level
 - Configurable thresholds for light/dark detection
 
