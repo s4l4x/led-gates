@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a PlatformIO-based Arduino project for Teensy 4.0 that creates particle comet effects on LED strips using the OctoWS2811 library. The project drives up to 8 LED strips simultaneously with plasma comet effects that spawn, move, and fade with trailing tails.
+This is a PlatformIO-based Arduino project for Teensy 4.0 that creates particle comet effects on LED strips using the OctoWS2811 library. The project drives up to 8 LED strips simultaneously with plasma comet effects that spawn, move, and fade with trailing tails. Includes optical sensor integration for ambient light detection.
 
 ## Hardware Configuration
 
@@ -12,6 +12,9 @@ This is a PlatformIO-based Arduino project for Teensy 4.0 that creates particle 
 - **LED Library**: OctoWS2811 (drives 8 LED strips simultaneously)
 - **LED Count**: 100 LEDs per strip (configurable via `ledsPerStrip` constant in main.cpp:23)
 - **Pin Configuration**: Standard OctoWS2811 pinout with 100Ω resistors between Teensy pins and LED strips
+- **OctoWS2811 Board**: Hardware adapter board for LED strips (limits available pins to 0,1,17,18,19,22,23)
+- **Optical Sensor**: Photoresistor (LDR) on D0/A10 with 10kΩ voltage divider for ambient light detection  
+- **Reserved Pins**: I2C (D18/SDA, D19/SCL) reserved for future expansion
 
 ## Development Commands
 
@@ -64,6 +67,11 @@ platformio device monitor
 - Gamma correction table for proper LED brightness (`exp_gamma[256]`)
 - Bias/gain functions for sophisticated random value remapping
 
+**Optical Sensor System** (main.cpp:90-114):
+- `readOpticalSensor()`: Returns raw ADC reading (0-1023)  
+- `isLightCondition()`: Debounced light/dark detection with hysteresis
+- Voltage divider circuit provides 0V (dark) to 3.3V (bright) range
+
 **Rendering Pipeline**:
 1. Particle spawning with biased randomization
 2. Position updates based on `COMET_SPEED_SECONDS`
@@ -71,13 +79,16 @@ platformio device monitor
 4. Additive blending for overlapping comets
 5. 60 FPS frame rate control
 
-### Configuration Constants (main.cpp:26-33)
+### Configuration Constants (main.cpp:26-38)
 - `COMET_SPEED_SECONDS`: Controls movement speed across strips
 - `TAIL_LENGTH`: Length of trailing effect in strips
 - `TWINKLE_INTENSITY`: Random brightness variation strength
 - `COMET_SPAWN_RATE`: Average spawn frequency
 - `SPAWN_BIAS`: Controls spawn timing distribution
 - `BIDIRECTIONAL`: Enables movement from both directions
+- `OPTICAL_SENSOR_PIN`: A10 (Pin 0) for photoresistor input
+- `LIGHT_THRESHOLD`: ADC value for dark-to-light transition (512)
+- `DARK_THRESHOLD`: ADC value for light-to-dark transition (256)
 
 ## Environment Configuration
 

@@ -1,0 +1,99 @@
+# LED Gates - Particle Comet Effect
+
+A PlatformIO-based Arduino project for Teensy 4.0 that creates particle comet effects on LED strips using the OctoWS2811 library, with optical sensor integration for environmental responsiveness.
+
+## Hardware Requirements
+
+- **Teensy 4.0** microcontroller
+- **OctoWS2811 Adapter Board** (for driving 8 LED strips simultaneously)  
+- **LED Strips** (WS2811/WS2812 compatible, up to 100 LEDs per strip)
+- **Photoresistor/LDR** (Light Dependent Resistor, 10kΩ typical)
+- **10kΩ Fixed Resistor** (for voltage divider)
+- **100Ω Resistors** (built into OctoWS2811 board)
+
+## Circuit Diagram
+
+```
+                    TEENSY 4.0 + OCTOWS2811 ADAPTER BOARD
+                         ┌─────────────────┐
+                   3.3V──┤VIN              │
+                   GND───┤GND              │
+             LDR──┬──────┤D0               ├──┐
+                  │      │                 │  │
+               [10kΩ]    │                 │  │  OctoWS2811 Board
+                  │      │             D1  ├──┤  (All LED strips handled
+                 GND─────┤GND              │  │   internally via 74HCT245
+                         │             D17 ├──┤   buffer & resistor networks)
+                         │         SDA/D18 ├──┤  
+                         │         SCL/D19 ├──┤  Available pins:
+                         │             D22 ├──┤  • D0, D1, D17 (general use)
+                         │             D23 ├──┘  • D18, D19 (I2C reserved)
+                         └─────────────────┘     • D22, D23 (general use)
+
+                    All other Teensy pins (D2-D16, D20-D21, etc.)
+                    are used internally by OctoWS2811 board for LED control.
+
+Optical Sensor Voltage Divider:
+                     3.3V
+                      │
+                    [LDR] (10kΩ typical, varies with light)
+                      │
+        D0 ───────────┼─────── Sensor Reading (0-3.3V → 0-1023 ADC)
+                      │
+                   [10kΩ] (Fixed resistor)  
+                      │
+                     GND
+```
+
+## Pin Assignments
+
+### Available Pins (OctoWS2811 Board)
+| Teensy Pin | Analog | Function | Usage |
+|------------|--------|----------|-------|
+| D0 | A10 | Optical Sensor | Voltage divider input (analog) |
+| D1 | A11 | Available | General purpose (analog capable) |
+| D17 | A3 | Available | General purpose (analog capable) |
+| D18 | A4 (SDA) | I2C Data | Reserved for future expansion |
+| D19 | A5 (SCL) | I2C Clock | Reserved for future expansion |
+| D22 | A8 | Available | General purpose (analog capable) |
+| D23 | A9 | Available | General purpose (analog capable) |
+
+### OctoWS2811 Board Architecture
+The OctoWS2811 adapter board uses:
+- **74HCT245 buffer chip** to drive LED strips at proper voltage levels
+- **Built-in 100Ω resistors** for signal conditioning  
+- **All other Teensy pins (D2-D16, D20-D21)** are used internally for LED control
+- **8 LED output connectors** with integrated level shifting and current limiting
+
+### Sensor Connections
+| Teensy Pin | Component | Connection |
+|------------|-----------|------------|
+| D0 (A10) | Optical Sensor | Voltage divider midpoint (analog input) |
+| 3.3V | LDR (Photoresistor) | High side of voltage divider |
+| GND | 10kΩ Fixed Resistor | Low side of voltage divider |
+
+## Optical Sensor Circuit
+
+The photoresistor (LDR) is configured in a voltage divider arrangement:
+
+- **Bright conditions**: LDR resistance drops (~100Ω), output voltage approaches 3.3V
+- **Dark conditions**: LDR resistance increases (~20kΩ+), output voltage approaches 0V
+- **Reading range**: 0-1023 (10-bit ADC on Teensy 4.0)
+
+The 10kΩ fixed resistor provides optimal sensitivity across typical lighting conditions. The sensor reading can be used to trigger effects, adjust brightness, or modify particle behavior based on ambient light.
+
+## Assembly Notes
+
+1. **LED Strip Resistors**: Use 100Ω resistors between each Teensy pin and LED strip data line to minimize noise
+2. **Power Supply**: Ensure adequate power for LED strips (separate 5V supply may be required for high LED counts)
+3. **Voltage Levels**: Teensy 4.0 operates at 3.3V - ensure all components are compatible
+4. **I2C Expansion**: Pins 18 (SDA) and 19 (SCL) are reserved for future I2C devices
+
+## Software Configuration
+
+The optical sensor reading is integrated into the particle system and can be accessed via:
+- `OPTICAL_SENSOR_PIN` constant (A15)
+- `readOpticalSensor()` function for current light level
+- Configurable thresholds for light/dark detection
+
+See `platformio.ini` for build environments and `CLAUDE.md` for development details.

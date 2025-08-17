@@ -32,6 +32,11 @@ const float COMET_SPAWN_RATE = 0.05;     // Average comets per second
 const float SPAWN_BIAS = 0.8;           // Bias towards more frequent (0.1) or less frequent (0.9) spawning
 const bool BIDIRECTIONAL = true;        // Allow comets from both ends
 
+// Optical Sensor Configuration
+const int OPTICAL_SENSOR_PIN = A10;     // Pin 0 - Voltage divider midpoint (OctoWS2811 board)
+const int LIGHT_THRESHOLD = 512;        // Threshold for light/dark detection (0-1023)
+const int DARK_THRESHOLD = 256;         // Hysteresis threshold to prevent flickering
+
 struct CometParticle {
   int step;                 // Current step position (like the original step)
   bool reverse;             // Direction of movement
@@ -80,6 +85,32 @@ int getPlasmaColor(int position, int time, int brightness) {
   b = pgm_read_byte_near(exp_gamma + b);
   
   return (r << 16) | (g << 8) | b;
+}
+
+int readOpticalSensor() {
+  return analogRead(OPTICAL_SENSOR_PIN);
+}
+
+bool isLightCondition() {
+  static bool lastState = false;
+  static unsigned long lastReadTime = 0;
+  unsigned long currentTime = millis();
+  
+  // Read sensor every 100ms to avoid noise
+  if (currentTime - lastReadTime > 100) {
+    int sensorValue = readOpticalSensor();
+    
+    // Use hysteresis to prevent flickering between states
+    if (!lastState && sensorValue > LIGHT_THRESHOLD) {
+      lastState = true;  // Dark to Light
+    } else if (lastState && sensorValue < DARK_THRESHOLD) {
+      lastState = false; // Light to Dark
+    }
+    
+    lastReadTime = currentTime;
+  }
+  
+  return lastState;
 }
 
 void initializeParticles() {
@@ -222,6 +253,9 @@ void setup() {
   leds.begin();
   leds.show();
   initializeParticles();
+  
+  // Initialize optical sensor pin
+  pinMode(OPTICAL_SENSOR_PIN, INPUT);
 }
 
 void loop() {
