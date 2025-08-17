@@ -58,6 +58,23 @@ Optical Sensor Voltage Divider:
 | D22 | A8 | Available | General purpose (analog capable) |
 | D23 | A9 | Available | General purpose (analog capable) |
 
+### OctoWS2811 LED Strip Connections
+| Teensy Pin | LED Strip | Notes |
+|------------|-----------|-------|
+| D2 | LED Strip #1 | Requires 100Ω resistor |
+| D14 | LED Strip #2 | Requires 100Ω resistor |
+| D7 | LED Strip #3 | Requires 100Ω resistor |
+| D8 | LED Strip #4 | Requires 100Ω resistor |
+| D6 | LED Strip #5 | Requires 100Ω resistor |
+| D20 | LED Strip #6 | Requires 100Ω resistor |
+| D21 | LED Strip #7 | Requires 100Ω resistor |
+| D5 | LED Strip #8 | Requires 100Ω resistor |
+
+**Important Pin Restrictions:**
+- **D15 & D16**: Connect together, but do not use for other purposes
+- **D4**: Do not use (reserved by OctoWS2811)
+- **D3**: Do not use as PWM (normal digital use is acceptable)
+
 ### OctoWS2811 Board Architecture
 The OctoWS2811 adapter board uses:
 - **74HCT245 buffer chip** to drive LED strips at proper voltage levels

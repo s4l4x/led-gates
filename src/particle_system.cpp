@@ -178,7 +178,8 @@ uint32_t ParticleSystem::getPlasmaColor(int position, int time, int brightness) 
   return (r << 16) | (g << 8) | b;
 }
 
-// Parameter setters with validation
+//----------------------------------
+// Setters
 void ParticleSystem::setSpeed(float newSpeed) {
   speed = constrain(newSpeed, 0.01, 5.0);  // 10ms to 5 seconds per strip
 }
@@ -213,6 +214,7 @@ void ParticleSystem::setMaxParticles(int maxCount) {
   }
 }
 
+// Getters
 int ParticleSystem::getActiveCount() const {
   int count = 0;
   for (int i = 0; i < maxParticles; i++) {
