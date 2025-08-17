@@ -51,44 +51,53 @@ platformio device monitor
 ## Code Architecture
 
 ### Core Files Structure
-- **src/main.cpp**: Main particle comet effect implementation with plasma colors and multi-comet spawning
+- **src/main.cpp**: Main application setup, loop, and optical sensor handling
+- **src/particle_system.h/.cpp**: Particle effect system with adjustable parameters for encoder control
 - **src/math_utils.h/.cpp**: Fast math utilities including lookup tables for cosine and gamma correction
 - **test/test_strip_index.cpp**: Hardware test that cycles through each LED strip with rainbow colors
 
 ### Key Components
 
-**Particle System** (main.cpp:35-41):
-- `CometParticle` struct manages individual comet state (position, direction, timing)
-- Supports up to `MAX_COMETS` concurrent particles with bidirectional movement
-- Uses biased random spawning controlled by `SPAWN_BIAS` parameter
+**Particle System** (particle_system.h/cpp):
+- `ParticleSystem` class with adjustable parameters for encoder control
+- `Particle` struct manages individual particle state (position, direction, timing)
+- Runtime adjustable: speed, tail length, spawn rate, twinkle intensity, etc.
+- Supports concurrent particles with bidirectional movement and biased random spawning
 
 **Math Utilities** (math_utils.h/cpp):
 - Fast cosine lookup table for smooth animation (`cos_wave[256]`)
 - Gamma correction table for proper LED brightness (`exp_gamma[256]`)
 - Bias/gain functions for sophisticated random value remapping
 
-**Optical Sensor System** (main.cpp:90-114):
+**Optical Sensor System** (main.cpp:52-76):
 - `readOpticalSensor()`: Returns raw ADC reading (0-1023)  
 - `isLightCondition()`: Debounced light/dark detection with hysteresis
 - Voltage divider circuit provides 0V (dark) to 3.3V (bright) range
 
 **Rendering Pipeline**:
 1. Particle spawning with biased randomization
-2. Position updates based on `COMET_SPEED_SECONDS`
+2. Position updates based on adjustable speed parameter
 3. Plasma color generation using time-based waves
-4. Additive blending for overlapping comets
-5. 60 FPS frame rate control
+4. Additive blending for overlapping particles
+5. 60 FPS frame rate control in main loop
 
-### Configuration Constants (main.cpp:26-38)
-- `COMET_SPEED_SECONDS`: Controls movement speed across strips
-- `TAIL_LENGTH`: Length of trailing effect in strips
-- `TWINKLE_INTENSITY`: Random brightness variation strength
-- `COMET_SPAWN_RATE`: Average spawn frequency
-- `SPAWN_BIAS`: Controls spawn timing distribution
-- `BIDIRECTIONAL`: Enables movement from both directions
+### Configuration Constants 
+
+**Main Application** (main.cpp):
+- `ledsPerStrip`: Number of LEDs per strip (100)
+- `NUM_STRIPS`: Number of LED strips (8)
 - `OPTICAL_SENSOR_PIN`: A10 (Pin 0) for photoresistor input
 - `LIGHT_THRESHOLD`: ADC value for dark-to-light transition (512)
 - `DARK_THRESHOLD`: ADC value for light-to-dark transition (256)
+
+**Particle System Parameters** (adjustable via setters):
+- `speed`: Time for particle to cross one strip (0.01-5.0 seconds)
+- `tailLength`: Length of trailing effect in strips (1.0-20.0)
+- `twinkleIntensity`: Random brightness variation strength (0.0-10.0)
+- `spawnRate`: Average particles per second (0.01-1.0)
+- `spawnBias`: Controls spawn timing distribution (0.1-0.9)
+- `bidirectional`: Enables movement from both directions (true/false)
+- `maxParticles`: Maximum concurrent particles (1-10)
 
 ## Environment Configuration
 

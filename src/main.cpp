@@ -19,33 +19,18 @@
 
 #include <OctoWS2811.h>
 #include "math_utils.h"
+#include "particle_system.h"
 
 const int ledsPerStrip = 100;
 const int NUM_STRIPS = 8;
-
-// Particle Comet Configuration  
-const int MAX_COMETS = 3;               // Maximum concurrent comets
-const float COMET_SPEED_SECONDS = 0.3;  // Time for comet to cross one strip
-const float TAIL_LENGTH = 10.5;         // Length of trailing tail in strips
-const float TWINKLE_INTENSITY = 5.0;    // Random brightness variation (0-5)
-const float COMET_SPAWN_RATE = 0.05;     // Average comets per second
-const float SPAWN_BIAS = 0.8;           // Bias towards more frequent (0.1) or less frequent (0.9) spawning
-const bool BIDIRECTIONAL = true;        // Allow comets from both ends
 
 // Optical Sensor Configuration
 const int OPTICAL_SENSOR_PIN = A10;     // Pin 0 - Voltage divider midpoint (OctoWS2811 board)
 const int LIGHT_THRESHOLD = 512;        // Threshold for light/dark detection (0-1023)
 const int DARK_THRESHOLD = 256;         // Hysteresis threshold to prevent flickering
 
-struct CometParticle {
-  int step;                 // Current step position (like the original step)
-  bool reverse;             // Direction of movement
-  unsigned long lastStepTime; // When last step occurred
-  unsigned long birthTime;  // When particle was created
-  bool active;              // Whether particle is alive
-};
-
-CometParticle comets[MAX_COMETS];
+// Create particle system instance
+ParticleSystem particleSystem(NUM_STRIPS, ledsPerStrip);
 
 DMAMEM int displayMemory[ledsPerStrip*6];
 int drawingMemory[ledsPerStrip*6];
@@ -63,29 +48,6 @@ void colorWipe(int color, int wait)
   }
 }
 
-int getPlasmaColor(int position, int time, int brightness) {
-  // Create plasma effect using multiple time-based cosine waves
-  uint16_t t = fastCosineCalc((21 * time) / 100);
-  uint16_t t2 = fastCosineCalc((17 * time) / 100);
-  uint16_t t3 = fastCosineCalc((19 * time) / 100);
-  
-  // Calculate plasma RGB values based on position and time
-  uint8_t r = fastCosineCalc(((position << 2) + (t >> 1) + fastCosineCalc((t2 + (position << 2)))));
-  uint8_t g = fastCosineCalc(((position << 2) + t + fastCosineCalc(((t3 >> 2) + (position << 2)))));
-  uint8_t b = fastCosineCalc(((position << 2) + t2 + fastCosineCalc((t + position + (g >> 2)))));
-  
-  // Apply brightness scaling
-  r = (r * brightness) >> 8;
-  g = (g * brightness) >> 8;
-  b = (b * brightness) >> 8;
-  
-  // Apply gamma correction
-  r = pgm_read_byte_near(exp_gamma + r);
-  g = pgm_read_byte_near(exp_gamma + g);
-  b = pgm_read_byte_near(exp_gamma + b);
-  
-  return (r << 16) | (g << 8) | b;
-}
 
 int readOpticalSensor() {
   return analogRead(OPTICAL_SENSOR_PIN);
@@ -113,146 +75,11 @@ bool isLightCondition() {
   return lastState;
 }
 
-void initializeParticles() {
-  for (int i = 0; i < MAX_COMETS; i++) {
-    comets[i].active = false;
-  }
-}
-
-void spawnComet() {
-  // Find an inactive comet slot
-  for (int i = 0; i < MAX_COMETS; i++) {
-    if (!comets[i].active) {
-      comets[i].active = true;
-      comets[i].birthTime = millis();
-      comets[i].lastStepTime = millis();
-      
-      // Spawn position and direction
-      if (BIDIRECTIONAL && random(2)) {
-        // Spawn from right, move left
-        comets[i].step = 0;
-        comets[i].reverse = true;
-      } else {
-        // Spawn from left, move right  
-        comets[i].step = 0;
-        comets[i].reverse = false;
-      }
-      break;
-    }
-  }
-}
-
-void updateParticles() {
-  static unsigned long lastSpawnCheck = 0;
-  unsigned long currentTime = millis();
-  
-  // Check if we should spawn a new comet
-  if (currentTime - lastSpawnCheck > 100) { // Check every 100ms
-    float timeSinceSpawn = (currentTime - lastSpawnCheck) / 1000.0;
-    float spawnProbability = COMET_SPAWN_RATE * timeSinceSpawn;
-    
-    // Apply bias to spawn probability
-    float randomValue = random(0, 1000) / 1000.0;
-    float biasedValue = bias(randomValue, SPAWN_BIAS);
-    
-    if (biasedValue < spawnProbability) {
-      spawnComet();
-      lastSpawnCheck = currentTime;
-    }
-  }
-  
-  // Update all active comets
-  unsigned long stepTime = (unsigned long)(abs(COMET_SPEED_SECONDS) * 1000.0 / NUM_STRIPS);
-  
-  for (int i = 0; i < MAX_COMETS; i++) {
-    if (comets[i].active) {
-      // Check if it's time for next step
-      if (currentTime - comets[i].lastStepTime >= stepTime) {
-        comets[i].step++;
-        comets[i].lastStepTime = currentTime;
-        
-        // Check if comet is finished
-        int tailLengthInt = (int)(TAIL_LENGTH + 0.5);
-        if (comets[i].step >= NUM_STRIPS + tailLengthInt) {
-          comets[i].active = false;
-        }
-      }
-    }
-  }
-}
-
-void renderParticles() {
-  // Clear all LEDs
-  for (int i = 0; i < NUM_STRIPS * ledsPerStrip; i++) {
-    leds.setPixel(i, 0x000000);
-  }
-  
-  unsigned long currentTime = millis();
-  int tailLengthInt = (int)(TAIL_LENGTH + 0.5);
-  
-  // Render all active comets
-  for (int c = 0; c < MAX_COMETS; c++) {
-    if (!comets[c].active) continue;
-    
-    CometParticle &comet = comets[c];
-    
-    // Render comet using the original logic
-    for (int trail = 0; trail < tailLengthInt; trail++) {
-      int strip;
-      if (comet.reverse) {
-        strip = (NUM_STRIPS - 1) - comet.step + trail;
-      } else {
-        strip = comet.step - trail;
-      }
-      
-      if (strip >= 0 && strip < NUM_STRIPS) {
-        float trailPos = (float)trail;
-        int baseBrightness = (int)(255.0 * (1.0 - (trailPos / TAIL_LENGTH)));
-        
-        for (int led = 0; led < ledsPerStrip; led++) {
-          int pixelIndex = strip * ledsPerStrip + led;
-          
-          uint32_t color;
-          if (trail == 0) {
-            color = 0xFFFFFF; // Bright white head
-          } else {
-            int twinkleRange = (int)(TWINKLE_INTENSITY * 30.0);
-            int twinkle = random(256 - twinkleRange, 256);
-            int brightness = (baseBrightness * twinkle) / 256;
-            color = getPlasmaColor(trail + led + strip, currentTime, brightness);
-          }
-          
-          // Additive blending for overlapping comets
-          uint32_t existingColor = leds.getPixel(pixelIndex);
-          if (existingColor != 0) {
-            uint8_t r1 = (existingColor >> 16) & 0xFF;
-            uint8_t g1 = (existingColor >> 8) & 0xFF;
-            uint8_t b1 = existingColor & 0xFF;
-            
-            uint8_t r2 = (color >> 16) & 0xFF;
-            uint8_t g2 = (color >> 8) & 0xFF;
-            uint8_t b2 = color & 0xFF;
-            
-            r1 = min(255, r1 + r2);
-            g1 = min(255, g1 + g2);
-            b1 = min(255, b1 + b2);
-            
-            color = (r1 << 16) | (g1 << 8) | b1;
-          }
-          
-          leds.setPixel(pixelIndex, color);
-        }
-      }
-    }
-  }
-  
-  leds.show();
-}
 
 void setup() {
   leds.begin();
   leds.show();
-  initializeParticles();
+  particleSystem.initialize();
   
   // Initialize optical sensor pin
   pinMode(OPTICAL_SENSOR_PIN, INPUT);
@@ -265,8 +92,8 @@ void loop() {
   unsigned long currentTime = millis();
   
   if (currentTime - lastFrameTime >= FRAME_INTERVAL) {
-    updateParticles();
-    renderParticles();
+    particleSystem.update();
+    particleSystem.render(leds);
     lastFrameTime = currentTime;
   }
   
