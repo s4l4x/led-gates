@@ -28,7 +28,8 @@ seesaw_NeoPixel pixels = seesaw_NeoPixel(4, SS_NEO_PIN, NEO_GRB + NEO_KHZ800);
 // Encoder tracking
 int32_t encoderPositions[4] = {0, 0, 0, 0};
 int32_t lastEncoderPositions[4] = {0, 0, 0, 0};
-int32_t virtualEncoderPositions[4] = {0, 0, 0, 0}; // Internal clamped positions
+float virtualEncoderPositions[4] = {0.0, 0.0, 0.0, 0.0}; // Internal clamped positions with precision
+unsigned long lastEncoderChangeTime[4] = {0, 0, 0, 0}; // Timing for speed calculation
 
 // Encoder parameter ranges (for mapping encoder positions to values)
 const int32_t ENCODER_MIN = -10;
@@ -140,9 +141,37 @@ void updateEncoders() {
       int32_t delta = newPosition - lastEncoderPositions[e];
       lastEncoderPositions[e] = newPosition;
       
-      // Apply delta to virtual position with clamping
-      int32_t newVirtualPosition = virtualEncoderPositions[e] + delta;
-      newVirtualPosition = constrain(newVirtualPosition, ENCODER_MIN, ENCODER_MAX);
+      // Calculate turn speed for precision scaling
+      unsigned long deltaTime = currentTime - lastEncoderChangeTime[e];
+      lastEncoderChangeTime[e] = currentTime;
+      
+      // Calculate speed-based precision scaling
+      float precisionScale = 1.0;
+      if (deltaTime > 0 && deltaTime < 1000) { // Valid time window
+        float turnsPerSecond = (abs(delta) * 1000.0) / deltaTime;
+        
+        if (turnsPerSecond > 5.0) {
+          // Fast turning: large jumps (3x normal)
+          precisionScale = 3.0;
+        } else if (turnsPerSecond < 1.0) {
+          // Slow turning: fine precision (0.1x normal) 
+          precisionScale = 0.1;
+        } else {
+          // Medium turning: normal precision (1x)
+          precisionScale = 1.0;
+        }
+      }
+      
+      // Apply scaled delta to virtual position
+      float scaledDelta = delta * precisionScale;
+      float newVirtualPosition = virtualEncoderPositions[e] + scaledDelta;
+      newVirtualPosition = constrain(newVirtualPosition, (float)ENCODER_MIN, (float)ENCODER_MAX);
+      
+      // Store speed info for combined logging
+      float turnsPerSecond = 0.0;
+      if (deltaTime > 0 && deltaTime < 1000) {
+        turnsPerSecond = (abs(delta) * 1000.0) / deltaTime;
+      }
       
       // Only process if virtual position actually changed
       if (newVirtualPosition != virtualEncoderPositions[e]) {
@@ -150,13 +179,13 @@ void updateEncoders() {
         anyChanged = true;
         
         // Use the virtual position for all calculations
-        int32_t constrainedPosition = newVirtualPosition;
+        float constrainedPosition = newVirtualPosition;
         
         // Map encoder position to parameter range
         switch (e) {
         case 0: { // Flow Control (-1.0 to +1.0) - speed/direction only
-          // Map encoder range (-10 to +10) to flow control (-1.0 to +1.0)
-          float flowControl = (float)constrainedPosition / 10.0;
+          // Map encoder range (-10.0 to +10.0) to flow control (-1.0 to +1.0)
+          float flowControl = constrainedPosition / 10.0;
           particleSystem.setFlow(flowControl);
           // Color based on linear position mapping (-1.0 to +1.0) -> (0.0 to 1.0)
           float colorNorm = (flowControl + 1.0) / 2.0;
@@ -167,35 +196,36 @@ void updateEncoders() {
           else if (flowControl < -0.05) Serial.print(" → LEFT"); 
           else Serial.print(" → STOPPED");
           Serial.print(" (pos: ");
-          Serial.print(constrainedPosition);
-          Serial.println(")");
+          Serial.print(constrainedPosition, 2);
+          Serial.print(", speed: ");
+          Serial.print(turnsPerSecond, 1);
+          Serial.print(" t/s, scale: ");
+          Serial.print(precisionScale, 1);
+          Serial.println("x)");
           break;
         }
         
         case 1: { // Spawn Rate (0.0 - 1.0)
-          float normalized = (float)(constrainedPosition - ENCODER_MIN) / (ENCODER_MAX - ENCODER_MIN);
-          Serial.print("[DEBUG] Encoder 1: pos=");
-          Serial.print(constrainedPosition);
-          Serial.print(", normalized=");
-          Serial.print(normalized, 3);
+          float normalized = (constrainedPosition - (float)ENCODER_MIN) / ((float)ENCODER_MAX - (float)ENCODER_MIN);
           particleSystem.setSpawnRate(normalized);
-          float currentSpawnRate = particleSystem.getSpawnRate();
-          Serial.print(", currentSpawnRate=");
-          Serial.print(currentSpawnRate, 3);
           pixels.setPixelColor(e, getParameterColor(e, normalized, 0.0, 1.0));
-          Serial.print(" → Encoder 1 (Spawn Rate): ");
+          Serial.print("Encoder 1 (Spawn Rate): ");
           Serial.print(normalized, 3);
           if (normalized < 0.1) Serial.print(" → RARE");
           else if (normalized > 0.8) Serial.print(" → FREQUENT");
           else Serial.print(" → MEDIUM");
           Serial.print(" (pos: ");
-          Serial.print(constrainedPosition);
-          Serial.println(")");
+          Serial.print(constrainedPosition, 2);
+          Serial.print(", speed: ");
+          Serial.print(turnsPerSecond, 1);
+          Serial.print(" t/s, scale: ");
+          Serial.print(precisionScale, 1);
+          Serial.println("x)");
           break;
         }
         
         case 2: { // Chaos Level (0.0 - 1.0)
-          float normalized = (float)(constrainedPosition - ENCODER_MIN) / (ENCODER_MAX - ENCODER_MIN);
+          float normalized = (constrainedPosition - (float)ENCODER_MIN) / ((float)ENCODER_MAX - (float)ENCODER_MIN);
           particleSystem.setChaos(normalized);
           pixels.setPixelColor(e, getParameterColor(e, normalized, 0.0, 1.0));
           Serial.print("Encoder 2 (Chaos): ");
@@ -204,21 +234,29 @@ void updateEncoders() {
           else if (normalized > 0.8) Serial.print(" → CHAOTIC");
           else Serial.print(" → MIXED");
           Serial.print(" (pos: ");
-          Serial.print(constrainedPosition);
-          Serial.println(")");
+          Serial.print(constrainedPosition, 2);
+          Serial.print(", speed: ");
+          Serial.print(turnsPerSecond, 1);
+          Serial.print(" t/s, scale: ");
+          Serial.print(precisionScale, 1);
+          Serial.println("x)");
           break;
         }
         
         case 3: { // Tail Length (0.0 - 1.0 normalized)
-          float normalized = (float)(constrainedPosition - ENCODER_MIN) / (ENCODER_MAX - ENCODER_MIN);
+          float normalized = (constrainedPosition - (float)ENCODER_MIN) / ((float)ENCODER_MAX - (float)ENCODER_MIN);
           particleSystem.setTailLength(normalized);
           pixels.setPixelColor(e, getParameterColor(e, normalized, 0.0, 1.0));
           float actualLength = 1.0 + normalized * 19.0; // Show actual strip count
           Serial.print("Encoder 3 (Tail): ");
           Serial.print(actualLength, 1);
           Serial.print(" strips (pos: ");
-          Serial.print(constrainedPosition);
-          Serial.println(")");
+          Serial.print(constrainedPosition, 2);
+          Serial.print(", speed: ");
+          Serial.print(turnsPerSecond, 1);
+          Serial.print(" t/s, scale: ");
+          Serial.print(precisionScale, 1);
+          Serial.println("x)");
           break;
         }
       }
@@ -263,10 +301,12 @@ void setup() {
       Serial.println("Found Product 5752 - Quad Encoder");
       
       // Get starting encoder positions and enable interrupts
+      unsigned long initTime = millis();
       for (int e = 0; e < 4; e++) {
         encoderPositions[e] = encoders.getEncoderPosition(e);
         lastEncoderPositions[e] = encoderPositions[e];
-        virtualEncoderPositions[e] = 0; // Start all virtual encoders at center
+        virtualEncoderPositions[e] = 0.0; // Start all virtual encoders at center
+        lastEncoderChangeTime[e] = initTime;
         encoders.enableEncoderInterrupt(e);
         Serial.print("Encoder ");
         Serial.print(e);
