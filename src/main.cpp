@@ -110,17 +110,28 @@ uint32_t Wheel(byte WheelPos) {
   return seesaw_NeoPixel::Color(WheelPos * 3, 255 - WheelPos * 3, 0);
 }
 
-// Map normalized parameter value (0.0-1.0) to color
-// All encoders use Red (0) to Violet (1) scale through rainbow
-uint32_t getParameterColor(int encoderIndex, float normalized, float minVal, float maxVal) {
-  // Constrain to 0.0-1.0 range
+// Red to Violet color mapping for encoder feedback
+uint32_t getRedToVioletColor(float normalized) {
   float constrainedNorm = constrain(normalized, 0.0, 1.0);
   
-  // Map 0.0-1.0 to Red (0) -> Violet (255) on color wheel
-  // This goes through the full rainbow: Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Violet
-  uint8_t wheelPos = (uint8_t)(constrainedNorm * 255);
-  
-  return Wheel(wheelPos);
+  if (constrainedNorm <= 0.5) {
+    // Red to Blue: interpolate from Red (255,0,0) to Blue (0,0,255)
+    uint8_t red = (uint8_t)(255 * (1.0 - constrainedNorm * 2.0));
+    uint8_t blue = (uint8_t)(255 * constrainedNorm * 2.0);
+    return seesaw_NeoPixel::Color(red, 0, blue);
+  } else {
+    // Blue to Violet: interpolate from Blue (0,0,255) to Violet (128,0,255)
+    float t = (constrainedNorm - 0.5) * 2.0;  // Map 0.5-1.0 to 0.0-1.0
+    uint8_t red = (uint8_t)(128 * t);
+    uint8_t blue = 255;
+    return seesaw_NeoPixel::Color(red, 0, blue);
+  }
+}
+
+// Map normalized parameter value (0.0-1.0) to color
+// All encoders use Red (0) to Violet (1) scale
+uint32_t getParameterColor(int encoderIndex, float normalized, float minVal, float maxVal) {
+  return getRedToVioletColor(normalized);
 }
 
 // Update encoder parameters and colors
@@ -154,8 +165,8 @@ void updateEncoders() {
           // Fast turning: large jumps (3x normal)
           precisionScale = 3.0;
         } else if (turnsPerSecond < 1.0) {
-          // Slow turning: fine precision (0.1x normal) 
-          precisionScale = 0.1;
+          // Slow turning: very fine precision (0.01x normal) 
+          precisionScale = 0.01;
         } else {
           // Medium turning: normal precision (1x)
           precisionScale = 1.0;
