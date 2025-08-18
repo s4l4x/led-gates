@@ -276,11 +276,24 @@ void ParticleSystem::updateSpeedFromFlow() {
 }
 
 void ParticleSystem::updateSpawnRateFromParam() {
-  // Calculate spawn rate from spawn rate parameter only
+  // Calculate base spawn rate from spawn rate parameter
   // Apply bias to push more values toward higher spawn rates
   float biasedParam = bias(spawnRateParam, 0.7); // Bias toward higher values
   // Map biased parameter (0.0-1.0 → 0.001-1.0 spawns/sec)
-  spawnRate = 0.001 + biasedParam * 0.999;
+  float baseSpawnRate = 0.001 + biasedParam * 0.999;
+  
+  // Apply speed-based multiplier: faster particles can spawn more frequently
+  // Speed ranges from ~0.05 (fast) to 2.0 (slow)
+  float speedMultiplier;
+  if (speed > 1.0) {
+    // Slow particles: reduce spawn rate (0.3x to 1.0x)
+    speedMultiplier = 1.3 - (speed / 2.0); // speed 1.0→1.0x, speed 2.0→0.3x
+  } else {
+    // Fast particles: increase spawn rate (1.0x to 3.0x)
+    speedMultiplier = 1.0 + (2.0 * (1.0 - speed)); // speed 1.0→1.0x, speed 0.05→3.9x
+  }
+  
+  spawnRate = baseSpawnRate * speedMultiplier;
 }
 
 void ParticleSystem::updateDerivedParameters() {
@@ -306,6 +319,7 @@ void ParticleSystem::updateDerivedParameters() {
 void ParticleSystem::setFlow(float flow) {
   flowControl = constrain(flow, -1.0, 1.0);
   updateSpeedFromFlow();
+  updateSpawnRateFromParam(); // Recalculate spawn rate since it depends on speed
 }
 
 void ParticleSystem::setSpawnRate(float rate) {
