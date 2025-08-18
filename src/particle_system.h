@@ -74,7 +74,8 @@ private:
   // Internal methods
   void spawnParticle();
   uint32_t getPlasmaColor(int position, int time, int brightness);
-  int calculateTailLength();       // Calculate tail length based on speed
+  int calculateBaseTailLength();   // Calculate base tail length based on speed only
+  int calculateTailLength();       // Calculate tail length based on speed and brightness
   void updateSpeedFromFlow();      // Update speed only from flow control
   void updateSpawnRateFromParam(); // Update spawn rate only from spawn rate param
   void updateDerivedParameters();  // Recalculate all derived params (for initialization)

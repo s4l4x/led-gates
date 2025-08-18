@@ -129,8 +129,8 @@ void ParticleSystem::render(OctoWS2811& leds) {
             // Map normalized twinkle (0.0-1.0) to range (0-300)
             int twinkleRange = (int)(twinkleIntensity * 300.0);
             int twinkle = random(256 - twinkleRange, 256);
-            int brightness = (baseBrightness * twinkle) / 256;
-            color = getPlasmaColor(trail + led + strip, currentTime, brightness);
+            int trailBrightness = (baseBrightness * twinkle) / 256;
+            color = getPlasmaColor(trail + led + strip, currentTime, trailBrightness);
           }
           
           // Additive blending for overlapping particles
@@ -172,8 +172,8 @@ void ParticleSystem::spawnParticle() {
       // Set individual particle velocity based on current speed setting
       particles[i].velocity = speed;
       
-      // Set individual particle lifespan based on speed-calculated tail length
-      particles[i].lifespan = calculateTailLength();
+      // Set individual particle lifespan based on base tail length (not affected by brightness)
+      particles[i].lifespan = calculateBaseTailLength();
       
       // Determine direction based on flow control and chaos
       bool goingLeft;
@@ -229,8 +229,8 @@ uint32_t ParticleSystem::getPlasmaColor(int position, int time, int brightness) 
 }
 
 
-int ParticleSystem::calculateTailLength() {
-  // Tail length based on speed: faster = longer trail
+int ParticleSystem::calculateBaseTailLength() {
+  // Base tail length based on speed only (for particle lifespan)
   float speedMagnitude = abs(speed);
   
   if (speedMagnitude > 1.5) {
@@ -245,6 +245,19 @@ int ParticleSystem::calculateTailLength() {
     int extraLength = (int)((0.5 - speedMagnitude) * 20); // 0-10 extra strips
     return numStrips + 15 + extraLength;
   }
+}
+
+int ParticleSystem::calculateTailLength() {
+  // Get base tail length
+  int baseTailLength = calculateBaseTailLength();
+  
+  // Apply brightness as a multiplier (0.5x to 1.5x range)
+  // Reduced minimum to 0.5x to keep reasonable visibility at low brightness
+  float brightnessMult = 0.5 + brightness * 1.0;
+  int finalTailLength = (int)(baseTailLength * brightnessMult);
+  
+  // Ensure minimum tail length of at least numStrips
+  return max(finalTailLength, numStrips);
 }
 
 //----------------------------------
