@@ -33,7 +33,7 @@ public:
   void setFlow(float flowControl);               // Flow control: -1.0 (left) to +1.0 (right), 0 = no flow (speed/direction only)
   void setSpawnRate(float normalizedRate);       // Spawn rate: 0.0 (rare) to 1.0 (frequent)
   void setChaos(float chaosLevel);               // Chaos factor: 0.0 (ordered) to 1.0 (chaotic)
-  void setTailLength(float normalizedLength);    // Tail length: 0.0 (short) to 1.0 (long)
+  void setBrightness(float normalizedBrightness); // Brightness: 0.0 (dim) to 1.0 (bright)
   void setTwinkleIntensity(float normalizedIntensity); // Twinkle: 0.0 (none) to 1.0 (max)
   void setMaxParticles(int maxCount);            // Maximum concurrent particles
   
@@ -41,7 +41,7 @@ public:
   float getFlow() const { return flowControl; }
   float getSpawnRate() const { return spawnRateParam; }
   float getChaos() const { return chaosLevel; }
-  float getTailLength() const { return tailLength; }
+  float getBrightness() const { return brightness; }
   float getTwinkleIntensity() const { return twinkleIntensity; }
   int getMaxParticles() const { return maxParticles; }
   int getActiveCount() const;                    // Number of currently active particles
@@ -51,7 +51,7 @@ private:
   float flowControl;          // Flow control: -1.0 (left) to +1.0 (right)
   float spawnRateParam;       // Spawn rate parameter: 0.0 (rare) to 1.0 (frequent)
   float chaosLevel;           // Chaos factor: 0.0 (ordered) to 1.0 (chaotic)  
-  float tailLength;           // Normalized tail length: 0.0-1.0
+  float brightness;           // Brightness: 0.0 (dim) to 1.0 (bright)
   float twinkleIntensity;     // Normalized twinkle intensity: 0.0-1.0
   int maxParticles;           // Maximum concurrent particles
   
@@ -74,7 +74,10 @@ private:
   // Internal methods
   void spawnParticle();
   uint32_t getPlasmaColor(int position, int time, int brightness);
-  void updateDerivedParameters();  // Recalculate derived params from flow/chaos
+  int calculateTailLength();       // Calculate tail length based on speed
+  void updateSpeedFromFlow();      // Update speed only from flow control
+  void updateSpawnRateFromParam(); // Update spawn rate only from spawn rate param
+  void updateDerivedParameters();  // Recalculate all derived params (for initialization)
 };
 
 #endif // PARTICLE_SYSTEM_H

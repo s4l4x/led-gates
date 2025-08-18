@@ -7,9 +7,9 @@ ParticleSystem::ParticleSystem(int numStrips, int ledsPerStrip)
   flowControl = 0.0;        // No flow initially
   spawnRateParam = 0.5;     // Medium spawn rate
   chaosLevel = 0.2;         // Slight chaos for interest
-  tailLength = 0.5;         // Medium tail length
+  brightness = 0.8;         // Bright by default
   twinkleIntensity = 0.5;   // Medium twinkle
-  maxParticles = 3;         // Maximum concurrent particles
+  maxParticles = 6;         // Maximum concurrent particles
   
   lastSpawnCheck = 0;
   
@@ -33,10 +33,21 @@ void ParticleSystem::update() {
   // Check if we should spawn a new particle
   if (chaosLevel < 0.1) {
     // Low chaos: deterministic spawning at exact intervals
-    unsigned long spawnInterval = (unsigned long)((1.0 / spawnRate) * 100.0); // Convert spawn rate to milliseconds
+    unsigned long spawnInterval = (unsigned long)((1.0 / spawnRate) * 1000.0); // Convert spawn rate to milliseconds
     if (currentTime - lastSpawnCheck >= spawnInterval) {
-      spawnParticle();
-      lastSpawnCheck = currentTime;
+      // Check if there's an available slot before trying to spawn
+      bool hasAvailableSlot = false;
+      for (int i = 0; i < maxParticles; i++) {
+        if (!particles[i].active) {
+          hasAvailableSlot = true;
+          break;
+        }
+      }
+      
+      if (hasAvailableSlot) {
+        spawnParticle();
+        lastSpawnCheck = currentTime;
+      }
     }
   } else {
     // Higher chaos: probability-based spawning with randomness
@@ -111,7 +122,9 @@ void ParticleSystem::render(OctoWS2811& leds) {
           
           uint32_t color;
           if (trail == 0) {
-            color = 0xFFFFFF; // Bright white head
+            // Comet head: white with brightness scaling
+            uint8_t brightnessValue = (uint8_t)(255 * brightness);
+            color = (brightnessValue << 16) | (brightnessValue << 8) | brightnessValue; // White with brightness
           } else {
             // Map normalized twinkle (0.0-1.0) to range (0-300)
             int twinkleRange = (int)(twinkleIntensity * 300.0);
@@ -159,8 +172,8 @@ void ParticleSystem::spawnParticle() {
       // Set individual particle velocity based on current speed setting
       particles[i].velocity = speed;
       
-      // Set individual particle lifespan based on current tail length
-      particles[i].lifespan = numStrips + (int)(1.0 + tailLength * 19.0 + 0.5);
+      // Set individual particle lifespan based on speed-calculated tail length
+      particles[i].lifespan = calculateTailLength();
       
       // Determine direction based on flow control and chaos
       bool goingLeft;
@@ -215,10 +228,29 @@ uint32_t ParticleSystem::getPlasmaColor(int position, int time, int brightness) 
   return (r << 16) | (g << 8) | b;
 }
 
+
+int ParticleSystem::calculateTailLength() {
+  // Tail length based on speed: faster = longer trail
+  float speedMagnitude = abs(speed);
+  
+  if (speedMagnitude > 1.5) {
+    // Very slow: short tail
+    return numStrips + 2;
+  } else if (speedMagnitude > 0.5) {
+    // Medium speed: medium tail
+    int extraLength = (int)((1.5 - speedMagnitude) * 8); // 0-8 extra strips
+    return numStrips + 5 + extraLength;
+  } else {
+    // Fast speed: long tail
+    int extraLength = (int)((0.5 - speedMagnitude) * 20); // 0-10 extra strips
+    return numStrips + 15 + extraLength;
+  }
+}
+
 //----------------------------------
 // Parameter Update Functions
-void ParticleSystem::updateDerivedParameters() {
-  // Calculate speed from flow control (speed/direction only, not spawn rate)
+void ParticleSystem::updateSpeedFromFlow() {
+  // Calculate speed from flow control only
   float flowMagnitude = abs(flowControl);
   
   if (flowMagnitude < 0.05) {
@@ -228,14 +260,20 @@ void ParticleSystem::updateDerivedParameters() {
     // Map flow magnitude to speed (0.05-1.0 → 0.8-0.05 seconds)
     speed = 0.8 - (flowMagnitude - 0.05) * (0.75 / 0.95);
   }
-  
-  // Calculate spawn rate from separate spawn rate parameter
-  if (spawnRateParam < 0.05) {
-    spawnRate = 0.01;      // Very rare spawns
-  } else {
-    // Map spawn rate parameter (0.05-1.0 → 0.1-1.0 spawns/sec)
-    spawnRate = 0.1 + (spawnRateParam - 0.05) * (0.9 / 0.95);
-  }
+}
+
+void ParticleSystem::updateSpawnRateFromParam() {
+  // Calculate spawn rate from spawn rate parameter only
+  // Apply bias to push more values toward higher spawn rates
+  float biasedParam = bias(spawnRateParam, 0.7); // Bias toward higher values
+  // Map biased parameter (0.0-1.0 → 0.001-1.0 spawns/sec)
+  spawnRate = 0.001 + biasedParam * 0.999;
+}
+
+void ParticleSystem::updateDerivedParameters() {
+  // Update both speed and spawn rate (for initialization)
+  updateSpeedFromFlow();
+  updateSpawnRateFromParam();
   
   // Calculate spawn bias and bidirectional from chaos level
   if (chaosLevel < 0.1) {
@@ -254,12 +292,12 @@ void ParticleSystem::updateDerivedParameters() {
 // Setters (Normalized 0.0-1.0)
 void ParticleSystem::setFlow(float flow) {
   flowControl = constrain(flow, -1.0, 1.0);
-  updateDerivedParameters();
+  updateSpeedFromFlow();
 }
 
 void ParticleSystem::setSpawnRate(float rate) {
   spawnRateParam = constrain(rate, 0.0, 1.0);
-  updateDerivedParameters();
+  updateSpawnRateFromParam();
 }
 
 void ParticleSystem::setChaos(float chaos) {
@@ -267,8 +305,8 @@ void ParticleSystem::setChaos(float chaos) {
   updateDerivedParameters();
 }
 
-void ParticleSystem::setTailLength(float normalizedLength) {
-  tailLength = constrain(normalizedLength, 0.0, 1.0);
+void ParticleSystem::setBrightness(float normalizedBrightness) {
+  brightness = constrain(normalizedBrightness, 0.0, 1.0);
 }
 
 void ParticleSystem::setTwinkleIntensity(float normalizedIntensity) {

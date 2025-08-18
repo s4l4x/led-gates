@@ -147,7 +147,9 @@ The system includes an **Adafruit Quad Encoder Board (Product #5752)** connected
 | **Encoder 0** | **Flow Control** | Left ↔ Right | Controls particle speed and direction only. Turn left for leftward flow, right for rightward flow. Center = stopped. | Red (full left) → Green (center) → Violet (full right) |
 | **Encoder 1** | **Spawn Rate** | 0.0 → 1.0 | Controls how frequently new particles are created. Low = rare spawns, high = frequent spawns. | Red (rare) → Violet (frequent) |
 | **Encoder 2** | **Chaos Factor** | 0.0 → 1.0 | Adds randomness to particle spawning and direction. Low chaos = perfectly regular timing, high chaos = random intervals and mixed directions. | Red (ordered) → Violet (chaotic) |
-| **Encoder 3** | **Tail Length** | Short → Long | Length of particle trails (1-20 LED strips). Longer tails create more dramatic comet effects. | Red (short) → Violet (long) |
+| **Encoder 3** | **Brightness** | 0.0 → 1.0 | Controls comet head brightness. Dim to bright white comet heads. | Red (dim) → Violet (bright) |
+
+**Note**: Tail length is now automatically calculated based on particle speed - faster particles have longer trailing effects!
 
 ### Color Feedback System
 Each encoder has a built-in NeoPixel that shows the current parameter value:

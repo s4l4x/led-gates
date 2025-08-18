@@ -254,14 +254,16 @@ void updateEncoders() {
           break;
         }
         
-        case 3: { // Tail Length (0.0 - 1.0 normalized)
+        case 3: { // Brightness (0.0 - 1.0 normalized)
           float normalized = (constrainedPosition - (float)ENCODER_MIN) / ((float)ENCODER_MAX - (float)ENCODER_MIN);
-          particleSystem.setTailLength(normalized);
+          particleSystem.setBrightness(normalized);
           pixels.setPixelColor(e, getParameterColor(e, normalized, 0.0, 1.0));
-          float actualLength = 1.0 + normalized * 19.0; // Show actual strip count
-          Serial.print("Encoder 3 (Tail): ");
-          Serial.print(actualLength, 1);
-          Serial.print(" strips (pos: ");
+          Serial.print("Encoder 3 (Brightness): ");
+          Serial.print(normalized, 3);
+          if (normalized < 0.2) Serial.print(" → DIM");
+          else if (normalized < 0.8) Serial.print(" → MEDIUM");
+          else Serial.print(" → BRIGHT");
+          Serial.print(" (pos: ");
           Serial.print(constrainedPosition, 2);
           Serial.print(", speed: ");
           Serial.print(turnsPerSecond, 1);
@@ -334,7 +336,7 @@ void setup() {
       float currentFlow = particleSystem.getFlow();
       float currentSpawnRate = particleSystem.getSpawnRate();
       float currentChaos = particleSystem.getChaos();
-      float currentTail = particleSystem.getTailLength();
+      float currentBrightness = particleSystem.getBrightness();
       
       Serial.print("ParticleSystem defaults - Flow: ");
       Serial.print(currentFlow, 3);
@@ -342,8 +344,8 @@ void setup() {
       Serial.print(currentSpawnRate, 3);
       Serial.print(", Chaos: ");
       Serial.print(currentChaos, 3);
-      Serial.print(", Tail: ");
-      Serial.println(currentTail, 3);
+      Serial.print(", Brightness: ");
+      Serial.println(currentBrightness, 3);
       
       for (int e = 0; e < 4; e++) {
         float colorNorm;
@@ -362,8 +364,8 @@ void setup() {
             colorNorm = currentChaos;
             break;
           }
-          case 3: { // Tail Length (0.0 to 1.0)
-            colorNorm = currentTail;
+          case 3: { // Brightness (0.0 to 1.0)
+            colorNorm = currentBrightness;
             break;
           }
         }
