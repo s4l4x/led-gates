@@ -137,4 +137,35 @@ The optical sensor reading is integrated into the particle system and can be acc
 - `readOpticalSensor()` function for current light level
 - Configurable thresholds for light/dark detection
 
+## Encoder Controls
+
+The system includes an **Adafruit Quad Encoder Board (Product #5752)** connected via I2C that provides intuitive control over particle effects:
+
+### Encoder Functions
+| Encoder | Parameter | Range | Description | Color Feedback |
+|---------|-----------|-------|-------------|----------------|
+| **Encoder 0** | **Flow Control** | Left ↔ Right | Controls particle speed and direction only. Turn left for leftward flow, right for rightward flow. Center = stopped. | Red (full left) → Green (center) → Violet (full right) |
+| **Encoder 1** | **Spawn Rate** | 0.0 → 1.0 | Controls how frequently new particles are created. Low = rare spawns, high = frequent spawns. | Red (rare) → Violet (frequent) |
+| **Encoder 2** | **Chaos Factor** | 0.0 → 1.0 | Adds randomness to particle spawning and direction. Low chaos = perfectly regular timing, high chaos = random intervals and mixed directions. | Red (ordered) → Violet (chaotic) |
+| **Encoder 3** | **Tail Length** | Short → Long | Length of particle trails (1-20 LED strips). Longer tails create more dramatic comet effects. | Red (short) → Violet (long) |
+
+### Color Feedback System
+Each encoder has a built-in NeoPixel that shows the current parameter value:
+- **Red**: Minimum value
+- **Orange/Yellow**: Low values  
+- **Green/Cyan**: Middle values
+- **Blue**: Higher values
+- **Violet**: Maximum value
+
+The colors update in real-time as you turn the encoders, providing immediate visual feedback of parameter changes.
+
+### Control Philosophy
+The encoders provide intuitive control over different aspects of the particle system:
+- **Flow Control** handles speed and direction - how fast particles move and which way they go
+- **Spawn Rate** controls frequency - how often new particles are created independently of speed  
+- **Chaos** adds disorder and randomness to create organic, unpredictable effects
+- **Tail Length** provides visual fine-tuning for dramatic comet effects
+
+This separation allows for independent control of timing (spawn rate) versus motion (flow), enabling expressive combinations like slow-moving particles that spawn frequently, or fast particles that spawn rarely.
+
 See `platformio.ini` for build environments and `CLAUDE.md` for development details.

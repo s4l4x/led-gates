@@ -12,6 +12,8 @@ public:
     bool reverse;               // Direction of movement
     unsigned long lastStepTime; // When last step occurred
     unsigned long birthTime;    // When particle was created
+    float velocity;             // Particle's individual speed (seconds per strip)
+    int lifespan;               // How many strips this particle will travel
     bool active;                // Whether particle is alive
   };
 
@@ -28,33 +30,36 @@ public:
   void render(OctoWS2811& leds);
   
   // Parameter setters (for encoder control)
-  void setSpeed(float speed);                    // Time for particle to cross one strip
-  void setTailLength(float length);              // Length of trailing tail in strips
-  void setTwinkleIntensity(float intensity);     // Random brightness variation (0-10)
-  void setSpawnRate(float rate);                 // Average particles per second
-  void setSpawnBias(float bias);                 // Bias towards more/less frequent spawning (0.1-0.9)
-  void setBidirectional(bool enabled);           // Allow particles from both ends
+  void setFlow(float flowControl);               // Flow control: -1.0 (left) to +1.0 (right), 0 = no flow (speed/direction only)
+  void setSpawnRate(float normalizedRate);       // Spawn rate: 0.0 (rare) to 1.0 (frequent)
+  void setChaos(float chaosLevel);               // Chaos factor: 0.0 (ordered) to 1.0 (chaotic)
+  void setTailLength(float normalizedLength);    // Tail length: 0.0 (short) to 1.0 (long)
+  void setTwinkleIntensity(float normalizedIntensity); // Twinkle: 0.0 (none) to 1.0 (max)
   void setMaxParticles(int maxCount);            // Maximum concurrent particles
   
   // Parameter getters (for encoder display/feedback)
-  float getSpeed() const { return speed; }
+  float getFlow() const { return flowControl; }
+  float getSpawnRate() const { return spawnRateParam; }
+  float getChaos() const { return chaosLevel; }
   float getTailLength() const { return tailLength; }
   float getTwinkleIntensity() const { return twinkleIntensity; }
-  float getSpawnRate() const { return spawnRate; }
-  float getSpawnBias() const { return spawnBias; }
-  bool getBidirectional() const { return bidirectional; }
   int getMaxParticles() const { return maxParticles; }
   int getActiveCount() const;                    // Number of currently active particles
 
 private:
   // Configuration parameters (adjustable)
-  float speed;                // Time for particle to cross one strip (seconds)
-  float tailLength;           // Length of trailing tail in strips
-  float twinkleIntensity;     // Random brightness variation (0-10)
-  float spawnRate;            // Average particles per second
-  float spawnBias;            // Bias towards more/less frequent spawning
-  bool bidirectional;         // Allow particles from both ends
+  float flowControl;          // Flow control: -1.0 (left) to +1.0 (right)
+  float spawnRateParam;       // Spawn rate parameter: 0.0 (rare) to 1.0 (frequent)
+  float chaosLevel;           // Chaos factor: 0.0 (ordered) to 1.0 (chaotic)  
+  float tailLength;           // Normalized tail length: 0.0-1.0
+  float twinkleIntensity;     // Normalized twinkle intensity: 0.0-1.0
   int maxParticles;           // Maximum concurrent particles
+  
+  // Derived parameters (calculated from main parameters)
+  float speed;                // Time for particle to cross one strip (calculated from flow)
+  float spawnRate;            // Average particles per second (calculated from spawnRateParam)
+  float spawnBias;            // Bias towards more/less frequent spawning (calculated from chaos)
+  bool bidirectional;         // Allow particles from both ends (calculated from chaos)
   
   // System configuration (fixed)
   const int numStrips;
@@ -69,7 +74,7 @@ private:
   // Internal methods
   void spawnParticle();
   uint32_t getPlasmaColor(int position, int time, int brightness);
-  void validateParameters();
+  void updateDerivedParameters();  // Recalculate derived params from flow/chaos
 };
 
 #endif // PARTICLE_SYSTEM_H

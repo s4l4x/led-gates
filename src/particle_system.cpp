@@ -3,16 +3,18 @@
 ParticleSystem::ParticleSystem(int numStrips, int ledsPerStrip) 
   : numStrips(numStrips), ledsPerStrip(ledsPerStrip) {
   
-  // Set default parameter values
-  speed = 0.3;              // Time for particle to cross one strip
-  tailLength = 10.5;        // Length of trailing tail in strips
-  twinkleIntensity = 5.0;   // Random brightness variation (0-10)
-  spawnRate = 0.05;         // Average particles per second
-  spawnBias = 0.8;          // Bias towards more frequent (0.1) or less frequent (0.9) spawning
-  bidirectional = true;     // Allow particles from both ends
+  // Set default normalized parameter values
+  flowControl = 0.0;        // No flow initially
+  spawnRateParam = 0.5;     // Medium spawn rate
+  chaosLevel = 0.2;         // Slight chaos for interest
+  tailLength = 0.5;         // Medium tail length
+  twinkleIntensity = 0.5;   // Medium twinkle
   maxParticles = 3;         // Maximum concurrent particles
   
   lastSpawnCheck = 0;
+  
+  // Calculate derived parameters from defaults
+  updateDerivedParameters();
   
   // Allocate particle array
   particles = new Particle[maxParticles];
@@ -29,33 +31,43 @@ void ParticleSystem::update() {
   unsigned long currentTime = millis();
   
   // Check if we should spawn a new particle
-  if (currentTime - lastSpawnCheck > 100) { // Check every 100ms
-    float timeSinceSpawn = (currentTime - lastSpawnCheck) / 1000.0;
-    float spawnProbability = spawnRate * timeSinceSpawn;
-    
-    // Apply bias to spawn probability
-    float randomValue = random(0, 1000) / 1000.0;
-    float biasedValue = bias(randomValue, spawnBias);
-    
-    if (biasedValue < spawnProbability) {
+  if (chaosLevel < 0.1) {
+    // Low chaos: deterministic spawning at exact intervals
+    unsigned long spawnInterval = (unsigned long)((1.0 / spawnRate) * 100.0); // Convert spawn rate to milliseconds
+    if (currentTime - lastSpawnCheck >= spawnInterval) {
       spawnParticle();
       lastSpawnCheck = currentTime;
     }
+  } else {
+    // Higher chaos: probability-based spawning with randomness
+    if (currentTime - lastSpawnCheck > 100) { // Check every 100ms
+      float timeSinceSpawn = (currentTime - lastSpawnCheck) / 1000.0;
+      float spawnProbability = spawnRate * timeSinceSpawn;
+      
+      // Apply bias to spawn probability for chaos effect
+      float randomValue = random(0, 1000) / 1000.0;
+      float biasedValue = bias(randomValue, spawnBias);
+      
+      if (biasedValue < spawnProbability) {
+        spawnParticle();
+        lastSpawnCheck = currentTime;
+      }
+    }
   }
   
-  // Update all active particles
-  unsigned long stepTime = (unsigned long)(abs(speed) * 1000.0 / numStrips);
-  
+  // Update all active particles using their individual properties
   for (int i = 0; i < maxParticles; i++) {
     if (particles[i].active) {
+      // Use particle's individual velocity for timing
+      unsigned long stepTime = (unsigned long)(abs(particles[i].velocity) * 1000.0 / numStrips);
+      
       // Check if it's time for next step
       if (currentTime - particles[i].lastStepTime >= stepTime) {
         particles[i].step++;
         particles[i].lastStepTime = currentTime;
         
-        // Check if particle is finished
-        int tailLengthInt = (int)(tailLength + 0.5);
-        if (particles[i].step >= numStrips + tailLengthInt) {
+        // Check if particle has reached its individual lifespan
+        if (particles[i].step >= particles[i].lifespan) {
           particles[i].active = false;
         }
       }
@@ -70,7 +82,6 @@ void ParticleSystem::render(OctoWS2811& leds) {
   }
   
   unsigned long currentTime = millis();
-  int tailLengthInt = (int)(tailLength + 0.5);
   
   // Render all active particles
   for (int p = 0; p < maxParticles; p++) {
@@ -78,8 +89,11 @@ void ParticleSystem::render(OctoWS2811& leds) {
     
     Particle &particle = particles[p];
     
-    // Render particle using the original logic
-    for (int trail = 0; trail < tailLengthInt; trail++) {
+    // Calculate tail length for this individual particle
+    int particleTailLength = particle.lifespan - numStrips; // Tail length this particle was born with
+    
+    // Render particle using individual tail length
+    for (int trail = 0; trail < particleTailLength; trail++) {
       int strip;
       if (particle.reverse) {
         strip = (numStrips - 1) - particle.step + trail;
@@ -89,7 +103,8 @@ void ParticleSystem::render(OctoWS2811& leds) {
       
       if (strip >= 0 && strip < numStrips) {
         float trailPos = (float)trail;
-        int baseBrightness = (int)(255.0 * (1.0 - (trailPos / tailLength)));
+        // Use individual particle's tail length for brightness calculation
+        int baseBrightness = (int)(255.0 * (1.0 - (trailPos / (float)particleTailLength)));
         
         for (int led = 0; led < ledsPerStrip; led++) {
           int pixelIndex = strip * ledsPerStrip + led;
@@ -98,7 +113,8 @@ void ParticleSystem::render(OctoWS2811& leds) {
           if (trail == 0) {
             color = 0xFFFFFF; // Bright white head
           } else {
-            int twinkleRange = (int)(twinkleIntensity * 30.0);
+            // Map normalized twinkle (0.0-1.0) to range (0-300)
+            int twinkleRange = (int)(twinkleIntensity * 300.0);
             int twinkle = random(256 - twinkleRange, 256);
             int brightness = (baseBrightness * twinkle) / 256;
             color = getPlasmaColor(trail + led + strip, currentTime, brightness);
@@ -138,17 +154,38 @@ void ParticleSystem::spawnParticle() {
       particles[i].active = true;
       particles[i].birthTime = millis();
       particles[i].lastStepTime = millis();
+      particles[i].step = 0;
       
-      // Spawn position and direction
-      if (bidirectional && random(2)) {
-        // Spawn from right, move left
-        particles[i].step = 0;
-        particles[i].reverse = true;
+      // Set individual particle velocity based on current speed setting
+      particles[i].velocity = speed;
+      
+      // Set individual particle lifespan based on current tail length
+      particles[i].lifespan = numStrips + (int)(1.0 + tailLength * 19.0 + 0.5);
+      
+      // Determine direction based on flow control and chaos
+      bool goingLeft;
+      
+      if (abs(flowControl) < 0.05) {
+        // No significant flow - random direction if bidirectional allowed
+        goingLeft = bidirectional && random(2);
       } else {
-        // Spawn from left, move right  
-        particles[i].step = 0;
-        particles[i].reverse = false;
+        // Flow control determines primary direction
+        bool primaryLeft = (flowControl < 0);
+        
+        if (bidirectional && chaosLevel > 0.2) {
+          // Chaos can override primary direction
+          float chaosProbability = chaosLevel * 0.4; // Up to 40% chance of opposite direction
+          if (random(100) < (chaosProbability * 100)) {
+            goingLeft = !primaryLeft; // Chaos: go opposite direction
+          } else {
+            goingLeft = primaryLeft;  // Normal: follow flow
+          }
+        } else {
+          goingLeft = primaryLeft;    // No chaos: strictly follow flow
+        }
       }
+      
+      particles[i].reverse = goingLeft;
       break;
     }
   }
@@ -179,29 +216,63 @@ uint32_t ParticleSystem::getPlasmaColor(int position, int time, int brightness) 
 }
 
 //----------------------------------
-// Setters
-void ParticleSystem::setSpeed(float newSpeed) {
-  speed = constrain(newSpeed, 0.01, 5.0);  // 10ms to 5 seconds per strip
+// Parameter Update Functions
+void ParticleSystem::updateDerivedParameters() {
+  // Calculate speed from flow control (speed/direction only, not spawn rate)
+  float flowMagnitude = abs(flowControl);
+  
+  if (flowMagnitude < 0.05) {
+    // Near zero flow - minimal movement
+    speed = 2.0;           // Slow movement
+  } else {
+    // Map flow magnitude to speed (0.05-1.0 → 0.8-0.05 seconds)
+    speed = 0.8 - (flowMagnitude - 0.05) * (0.75 / 0.95);
+  }
+  
+  // Calculate spawn rate from separate spawn rate parameter
+  if (spawnRateParam < 0.05) {
+    spawnRate = 0.01;      // Very rare spawns
+  } else {
+    // Map spawn rate parameter (0.05-1.0 → 0.1-1.0 spawns/sec)
+    spawnRate = 0.1 + (spawnRateParam - 0.05) * (0.9 / 0.95);
+  }
+  
+  // Calculate spawn bias and bidirectional from chaos level
+  if (chaosLevel < 0.1) {
+    // Very ordered - no randomness
+    spawnBias = 0.5;       // Regular timing
+    bidirectional = false; // Single direction only
+  } else {
+    // Add chaos to timing (0.1-1.0 → 0.3-0.9 bias range)
+    spawnBias = 0.3 + chaosLevel * 0.6;
+    // Add bidirectional probability (chaos > 0.2 enables bidirectional)
+    bidirectional = (chaosLevel > 0.2);
+  }
 }
 
-void ParticleSystem::setTailLength(float length) {
-  tailLength = constrain(length, 1.0, 20.0);  // 1 to 20 strips
-}
-
-void ParticleSystem::setTwinkleIntensity(float intensity) {
-  twinkleIntensity = constrain(intensity, 0.0, 10.0);  // 0 to 10
+//----------------------------------
+// Setters (Normalized 0.0-1.0)
+void ParticleSystem::setFlow(float flow) {
+  flowControl = constrain(flow, -1.0, 1.0);
+  updateDerivedParameters();
 }
 
 void ParticleSystem::setSpawnRate(float rate) {
-  spawnRate = constrain(rate, 0.01, 1.0);  // 0.01 to 1 particles per second
+  spawnRateParam = constrain(rate, 0.0, 1.0);
+  updateDerivedParameters();
 }
 
-void ParticleSystem::setSpawnBias(float bias) {
-  spawnBias = constrain(bias, 0.1, 0.9);  // 0.1 to 0.9
+void ParticleSystem::setChaos(float chaos) {
+  chaosLevel = constrain(chaos, 0.0, 1.0);
+  updateDerivedParameters();
 }
 
-void ParticleSystem::setBidirectional(bool enabled) {
-  bidirectional = enabled;
+void ParticleSystem::setTailLength(float normalizedLength) {
+  tailLength = constrain(normalizedLength, 0.0, 1.0);
+}
+
+void ParticleSystem::setTwinkleIntensity(float normalizedIntensity) {
+  twinkleIntensity = constrain(normalizedIntensity, 0.0, 1.0);
 }
 
 void ParticleSystem::setMaxParticles(int maxCount) {

@@ -13,8 +13,9 @@ This is a PlatformIO-based Arduino project for Teensy 4.0 that creates particle 
 - **LED Count**: 100 LEDs per strip (configurable via `ledsPerStrip` constant in main.cpp:23)
 - **Pin Configuration**: Standard OctoWS2811 pinout with 100Ω resistors between Teensy pins and LED strips
 - **OctoWS2811 Board**: Hardware adapter board for LED strips (limits available pins to 0,1,17,18,19,22,23)
-- **Optical Sensor**: Photoresistor (LDR) on D0/A10 with 10kΩ voltage divider for ambient light detection  
-- **Reserved Pins**: I2C (D18/SDA, D19/SCL) reserved for future expansion
+- **Optical Sensor**: Photoresistor (LDR) on D17/A3 with 10kΩ voltage divider for ambient light detection  
+- **Quad Encoder**: Adafruit seesaw quad rotary encoder (Product #5752) with 4 NeoPixel LEDs
+- **I2C Devices**: Encoder board at address 0x49 on pins D18/SDA, D19/SCL
 
 ## Development Commands
 
@@ -69,10 +70,16 @@ platformio device monitor
 - Gamma correction table for proper LED brightness (`exp_gamma[256]`)
 - Bias/gain functions for sophisticated random value remapping
 
-**Optical Sensor System** (main.cpp:52-76):
+**Optical Sensor System** (main.cpp:40-88):
 - `readOpticalSensor()`: Returns raw ADC reading (0-1023)  
 - `isLightCondition()`: Debounced light/dark detection with hysteresis
 - Voltage divider circuit provides 0V (dark) to 3.3V (bright) range
+
+**Encoder Control System** (main.cpp:94-198):
+- `Wheel()`: Color wheel function for smooth RGB transitions
+- `getParameterColor()`: Maps parameter values to colors for visual feedback
+- `updateEncoders()`: Reads encoder positions and updates particle parameters
+- Real-time parameter adjustment with NeoPixel color feedback
 
 **Rendering Pipeline**:
 1. Particle spawning with biased randomization
@@ -86,9 +93,10 @@ platformio device monitor
 **Main Application** (main.cpp):
 - `ledsPerStrip`: Number of LEDs per strip (100)
 - `NUM_STRIPS`: Number of LED strips (8)
-- `OPTICAL_SENSOR_PIN`: A10 (Pin 0) for photoresistor input
+- `OPTICAL_SENSOR_PIN`: A3 (Pin 17) for photoresistor input
 - `LIGHT_THRESHOLD`: ADC value for dark-to-light transition (512)
 - `DARK_THRESHOLD`: ADC value for light-to-dark transition (256)
+- `SEESAW_ADDR`: I2C address for quad encoder board (0x49)
 
 **Particle System Parameters** (adjustable via setters):
 - `speed`: Time for particle to cross one strip (0.01-5.0 seconds)
@@ -99,6 +107,39 @@ platformio device monitor
 - `bidirectional`: Enables movement from both directions (true/false)
 - `maxParticles`: Maximum concurrent particles (1-10)
 
+### Encoder Control Mapping
+
+**Encoder 0 - Flow Control**:
+- Parameter: Particle flow direction and intensity (-1.0 to +1.0)
+- Behavior: Left turn = leftward flow, Right turn = rightward flow, Center = no flow
+- Color: Red (no flow) → Rainbow → Violet (maximum flow)
+- Flow combines speed, spawn rate, and primary direction into single intuitive control
+
+**Encoder 1 - Chaos Factor**:
+- Parameter: System randomness and disorder (0.0 to 1.0)  
+- Behavior: Left = ordered flow, Right = chaotic with random directions and timing
+- Color: Red (perfectly ordered) → Rainbow → Violet (maximum chaos)
+- At high chaos, particles spawn irregularly and some flow opposite to main direction
+
+**Encoder 2 - Tail Length**:
+- Parameter: Particle trail length (1-20 strips, normalized 0.0-1.0)
+- Behavior: Left = short trails, Right = long trails
+- Color: Red (1 strip) → Rainbow → Violet (20 strips)
+- Visual length of particle streaks across LED strips
+
+**Encoder 3 - Twinkle Intensity**:
+- Parameter: Sparkle/shimmer effect (0.0-1.0 normalized)
+- Behavior: Left = solid colors, Right = maximum sparkle variation
+- Color: Red (no twinkle) → Rainbow → Violet (maximum twinkle)
+- Random brightness variation in particle trails
+
+**Color Scale**: All encoders progress through full rainbow from Red (minimum) → Orange → Yellow → Green → Cyan → Blue → Violet (maximum). Encoders stop at bounds - no wraparound.
+
+**Flow + Chaos Interaction**: 
+- **Low chaos**: Particles flow steadily in flow direction
+- **High chaos**: Some particles flow opposite direction, irregular timing
+- **No flow + High chaos**: Random directions and sporadic spawning
+
 ## Environment Configuration
 
 The project uses two PlatformIO environments:
@@ -106,3 +147,6 @@ The project uses two PlatformIO environments:
 - **test_strip_index**: Hardware validation test that sequentially lights each strip
 
 Both environments use the same OctoWS2811 library dependency and target Teensy 4.0 with Arduino framework.
+
+# TODO
+[ ] Encoder rgb colors should fade out to black over 2 seconds after 5 seconds of not being used

@@ -4,6 +4,9 @@
 */
 
 #include <OctoWS2811.h>
+#include <Wire.h>
+#include <Adafruit_seesaw.h>
+#include <seesaw_neopixel.h>
 #include "math_utils.h"
 #include "particle_system.h"
 
@@ -14,6 +17,22 @@ const int NUM_STRIPS = 8;
 const int OPTICAL_SENSOR_PIN = 17;     // Pin 17 A3 - Voltage divider midpoint (OctoWS2811 board)
 const int LIGHT_THRESHOLD = 512;        // Threshold for light/dark detection (0-1023)
 const int DARK_THRESHOLD = 256;         // Hysteresis threshold to prevent flickering
+
+// Encoders and NeoPixels
+#define SS_NEO_PIN       18
+#define SEESAW_ADDR      0x49
+
+Adafruit_seesaw encoders;
+seesaw_NeoPixel pixels = seesaw_NeoPixel(4, SS_NEO_PIN, NEO_GRB + NEO_KHZ800);
+
+// Encoder tracking
+int32_t encoderPositions[4] = {0, 0, 0, 0};
+int32_t lastEncoderPositions[4] = {0, 0, 0, 0};
+int32_t virtualEncoderPositions[4] = {0, 0, 0, 0}; // Internal clamped positions
+
+// Encoder parameter ranges (for mapping encoder positions to values)
+const int32_t ENCODER_MIN = -10;
+const int32_t ENCODER_MAX = 10;
 
 // Create particle system instance
 ParticleSystem particleSystem(NUM_STRIPS, ledsPerStrip);
@@ -74,21 +93,245 @@ bool isLightCondition() {
 }
 
 //------------------------------------------------
+// ENCODER FUNCTIONS
+//------------------------------------------------
+
+// Color wheel function for smooth color transitions
+uint32_t Wheel(byte WheelPos) {
+  if (WheelPos < 85) {
+    return seesaw_NeoPixel::Color(255 - WheelPos * 3, 0, WheelPos * 3);
+  }
+  if (WheelPos < 170) {
+    WheelPos -= 85;
+    return seesaw_NeoPixel::Color(0, WheelPos * 3, 255 - WheelPos * 3);
+  }
+  WheelPos -= 170;
+  return seesaw_NeoPixel::Color(WheelPos * 3, 255 - WheelPos * 3, 0);
+}
+
+// Map normalized parameter value (0.0-1.0) to color
+// All encoders use Red (0) to Violet (1) scale through rainbow
+uint32_t getParameterColor(int encoderIndex, float normalized, float minVal, float maxVal) {
+  // Constrain to 0.0-1.0 range
+  float constrainedNorm = constrain(normalized, 0.0, 1.0);
+  
+  // Map 0.0-1.0 to Red (0) -> Violet (255) on color wheel
+  // This goes through the full rainbow: Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Violet
+  uint8_t wheelPos = (uint8_t)(constrainedNorm * 255);
+  
+  return Wheel(wheelPos);
+}
+
+// Update encoder parameters and colors
+void updateEncoders() {
+  static unsigned long lastEncoderUpdate = 0;
+  unsigned long currentTime = millis();
+  
+  // Update encoders every 50ms to avoid overwhelming I2C
+  if (currentTime - lastEncoderUpdate < 50) return;
+  
+  bool anyChanged = false;
+  
+  for (int e = 0; e < 4; e++) {
+    int32_t newPosition = encoders.getEncoderPosition(e);
+    
+    if (newPosition != lastEncoderPositions[e]) {
+      // Calculate the delta (how much the encoder moved)
+      int32_t delta = newPosition - lastEncoderPositions[e];
+      lastEncoderPositions[e] = newPosition;
+      
+      // Apply delta to virtual position with clamping
+      int32_t newVirtualPosition = virtualEncoderPositions[e] + delta;
+      newVirtualPosition = constrain(newVirtualPosition, ENCODER_MIN, ENCODER_MAX);
+      
+      // Only process if virtual position actually changed
+      if (newVirtualPosition != virtualEncoderPositions[e]) {
+        virtualEncoderPositions[e] = newVirtualPosition;
+        anyChanged = true;
+        
+        // Use the virtual position for all calculations
+        int32_t constrainedPosition = newVirtualPosition;
+        
+        // Map encoder position to parameter range
+        switch (e) {
+        case 0: { // Flow Control (-1.0 to +1.0) - speed/direction only
+          // Map encoder range (-10 to +10) to flow control (-1.0 to +1.0)
+          float flowControl = (float)constrainedPosition / 10.0;
+          particleSystem.setFlow(flowControl);
+          // Color based on linear position mapping (-1.0 to +1.0) -> (0.0 to 1.0)
+          float colorNorm = (flowControl + 1.0) / 2.0;
+          pixels.setPixelColor(e, getParameterColor(e, colorNorm, 0.0, 1.0));
+          Serial.print("Encoder 0 (Flow): ");
+          Serial.print(flowControl, 3);
+          if (flowControl > 0.05) Serial.print(" → RIGHT");
+          else if (flowControl < -0.05) Serial.print(" → LEFT"); 
+          else Serial.print(" → STOPPED");
+          Serial.print(" (pos: ");
+          Serial.print(constrainedPosition);
+          Serial.println(")");
+          break;
+        }
+        
+        case 1: { // Spawn Rate (0.0 - 1.0)
+          float normalized = (float)(constrainedPosition - ENCODER_MIN) / (ENCODER_MAX - ENCODER_MIN);
+          Serial.print("[DEBUG] Encoder 1: pos=");
+          Serial.print(constrainedPosition);
+          Serial.print(", normalized=");
+          Serial.print(normalized, 3);
+          particleSystem.setSpawnRate(normalized);
+          float currentSpawnRate = particleSystem.getSpawnRate();
+          Serial.print(", currentSpawnRate=");
+          Serial.print(currentSpawnRate, 3);
+          pixels.setPixelColor(e, getParameterColor(e, normalized, 0.0, 1.0));
+          Serial.print(" → Encoder 1 (Spawn Rate): ");
+          Serial.print(normalized, 3);
+          if (normalized < 0.1) Serial.print(" → RARE");
+          else if (normalized > 0.8) Serial.print(" → FREQUENT");
+          else Serial.print(" → MEDIUM");
+          Serial.print(" (pos: ");
+          Serial.print(constrainedPosition);
+          Serial.println(")");
+          break;
+        }
+        
+        case 2: { // Chaos Level (0.0 - 1.0)
+          float normalized = (float)(constrainedPosition - ENCODER_MIN) / (ENCODER_MAX - ENCODER_MIN);
+          particleSystem.setChaos(normalized);
+          pixels.setPixelColor(e, getParameterColor(e, normalized, 0.0, 1.0));
+          Serial.print("Encoder 2 (Chaos): ");
+          Serial.print(normalized, 3);
+          if (normalized < 0.1) Serial.print(" → ORDERED");
+          else if (normalized > 0.8) Serial.print(" → CHAOTIC");
+          else Serial.print(" → MIXED");
+          Serial.print(" (pos: ");
+          Serial.print(constrainedPosition);
+          Serial.println(")");
+          break;
+        }
+        
+        case 3: { // Tail Length (0.0 - 1.0 normalized)
+          float normalized = (float)(constrainedPosition - ENCODER_MIN) / (ENCODER_MAX - ENCODER_MIN);
+          particleSystem.setTailLength(normalized);
+          pixels.setPixelColor(e, getParameterColor(e, normalized, 0.0, 1.0));
+          float actualLength = 1.0 + normalized * 19.0; // Show actual strip count
+          Serial.print("Encoder 3 (Tail): ");
+          Serial.print(actualLength, 1);
+          Serial.print(" strips (pos: ");
+          Serial.print(constrainedPosition);
+          Serial.println(")");
+          break;
+        }
+      }
+    }
+    }
+  }
+  
+  if (anyChanged) {
+    pixels.show();
+  }
+  
+  lastEncoderUpdate = currentTime;
+}
+
+//------------------------------------------------
 // SETUP
 //------------------------------------------------
 void setup() {
   Serial.begin(115200);
   delay(200);
+  Wire.begin();
+
+  // Initialize LED strips
   leds.begin();
   leds.show();
+
+  // Initialize particle system
   particleSystem.initialize();
   
   // Initialize optical sensor pin
   pinMode(OPTICAL_SENSOR_PIN, INPUT);
+
+  // Initialize encoders and NeoPixels
+  if (!encoders.begin(SEESAW_ADDR) || !pixels.begin(SEESAW_ADDR)) {  
+    Serial.println("Couldn't find encoder board");
+  } else {
+    uint32_t version = ((encoders.getVersion() >> 16) & 0xFFFF);
+    if (version != 5752) {
+      Serial.print("Wrong encoder firmware loaded? ");
+      Serial.println(version);
+    } else {
+      Serial.println("Found Product 5752 - Quad Encoder");
+      
+      // Get starting encoder positions and enable interrupts
+      for (int e = 0; e < 4; e++) {
+        encoderPositions[e] = encoders.getEncoderPosition(e);
+        lastEncoderPositions[e] = encoderPositions[e];
+        virtualEncoderPositions[e] = 0; // Start all virtual encoders at center
+        encoders.enableEncoderInterrupt(e);
+        Serial.print("Encoder ");
+        Serial.print(e);
+        Serial.print(" starting hardware position: ");
+        Serial.print(encoderPositions[e]);
+        Serial.print(", virtual position: ");
+        Serial.println(virtualEncoderPositions[e]);
+      }
+      
+      // Initialize NeoPixel colors based on ParticleSystem's current parameter values
+      pixels.setBrightness(128);
+      
+      // Get current parameter values from particle system
+      float currentFlow = particleSystem.getFlow();
+      float currentSpawnRate = particleSystem.getSpawnRate();
+      float currentChaos = particleSystem.getChaos();
+      float currentTail = particleSystem.getTailLength();
+      
+      Serial.print("ParticleSystem defaults - Flow: ");
+      Serial.print(currentFlow, 3);
+      Serial.print(", SpawnRate: ");
+      Serial.print(currentSpawnRate, 3);
+      Serial.print(", Chaos: ");
+      Serial.print(currentChaos, 3);
+      Serial.print(", Tail: ");
+      Serial.println(currentTail, 3);
+      
+      for (int e = 0; e < 4; e++) {
+        float colorNorm;
+        
+        // Calculate colors based on current ParticleSystem parameter values
+        switch (e) {
+          case 0: { // Flow Control (-1.0 to +1.0) -> (0.0 to 1.0) for color
+            colorNorm = (currentFlow + 1.0) / 2.0;
+            break;
+          }
+          case 1: { // Spawn Rate (0.0 to 1.0)
+            colorNorm = currentSpawnRate;
+            break;
+          }
+          case 2: { // Chaos Level (0.0 to 1.0)
+            colorNorm = currentChaos;
+            break;
+          }
+          case 3: { // Tail Length (0.0 to 1.0)
+            colorNorm = currentTail;
+            break;
+          }
+        }
+        
+        uint32_t color = getParameterColor(e, colorNorm, 0.0, 1.0);
+        pixels.setPixelColor(e, color);
+        Serial.print("Encoder ");
+        Serial.print(e);
+        Serial.print(" colorNorm: ");
+        Serial.print(colorNorm, 3);
+        Serial.print(" color: 0x");
+        Serial.println(color, HEX);
+      }
+      pixels.show();
+    }
+  }
   
-  Serial.println("LED Gates - Particle Effect with Optical Sensor");
-  Serial.println("Optical sensor on pin A10 (D0)");
   delay(1000);
+  Serial.println("LED Gates - Ready with Encoder Control");
 }
 
 //------------------------------------------------
@@ -97,9 +340,9 @@ void setup() {
 void loop() {
   static unsigned long lastFrameTime = 0;
   const unsigned long FRAME_INTERVAL = 16; // ~60 FPS (16ms between frames)
-  
   unsigned long currentTime = millis();
   
+  // Particle system update and rendering
   if (currentTime - lastFrameTime >= FRAME_INTERVAL) {
     particleSystem.update();
     particleSystem.render(leds);
@@ -108,6 +351,9 @@ void loop() {
   
   // Read optical sensor and log values (currently for monitoring only)
   isLightCondition();
+
+  // Handle encoder input for parameter adjustments
+  updateEncoders();
   
   // Optionally yield to other processes or do other non-time-critical work here
 }
