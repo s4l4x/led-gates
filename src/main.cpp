@@ -91,10 +91,10 @@ bool isLightCondition() {
           Serial.println("Animation mode ENABLED - encoders reset to 1.0x multipliers");
           Serial.println("Turn encoders to scale animation parameters in real-time!");
           
-          // Update encoder LEDs immediately to show multiplier colors (all should be green for 100%)
+          // Update encoder LEDs immediately to show multiplier colors (all should be blue for 100% = middle)
           for (int i = 0; i < 4; i++) {
-            // Set all to green (100% multiplier) for now - proper colors will update when encoders change
-            pixels.setPixelColor(i, seesaw_NeoPixel::Color(0, 255, 0)); // Green = 100%
+            // Set all to blue (100% = 1.0x = middle of 0.0-2.0 range)
+            pixels.setPixelColor(i, seesaw_NeoPixel::Color(0, 0, 255)); // Blue = 100% = middle
           }
           pixels.show();
           
@@ -209,15 +209,7 @@ void updateEncoders() {
   // Update encoders every 50ms to avoid overwhelming I2C
   if (currentTime - lastEncoderUpdate < 50) return;
   
-  // Debug: confirm this function is being called
-  static unsigned long lastFunctionCallLog = 0;
-  if (currentTime - lastFunctionCallLog > 1000) {
-    Serial.print("updateEncoders() called - mode: ");
-    Serial.print(animationMode ? "ANIM" : "MANUAL");
-    Serial.print(", time: ");
-    Serial.println(currentTime);
-    lastFunctionCallLog = currentTime;
-  }
+  // Debug logging removed - working now
   
   // In animation mode, encoders control multipliers instead of direct values
   if (animationMode) {
@@ -227,42 +219,11 @@ void updateEncoders() {
     for (int e = 0; e < 4; e++) {
       int32_t newPosition = encoders.getEncoderPosition(e);
       
-      // Debug: continuously log encoder positions for troubleshooting
-      static unsigned long lastDebugTime = 0;
-      if (currentTime - lastDebugTime > 500 && e == 0) { // Every 500ms for more frequent debugging
-        Serial.print("Animation encoder debug - HW: [");
-        for (int i = 0; i < 4; i++) {
-          Serial.print(encoders.getEncoderPosition(i));
-          if (i < 3) Serial.print(",");
-        }
-        Serial.print("], Last: [");
-        for (int i = 0; i < 4; i++) {
-          Serial.print(lastEncoderPositions[i]);
-          if (i < 3) Serial.print(",");
-        }
-        Serial.print("], Virtual: [");
-        for (int i = 0; i < 4; i++) {
-          Serial.print(virtualEncoderPositions[i], 1);
-          if (i < 3) Serial.print(",");
-        }
-        Serial.print("], Mult: [");
-        for (int i = 0; i < 4; i++) {
-          Serial.print((int)(animationMultipliers[i] * 100));
-          Serial.print("%");
-          if (i < 3) Serial.print(",");
-        }
-        Serial.println("]");
-        lastDebugTime = currentTime;
-      }
+      // Debug logging removed - encoders working now
       
       if (newPosition != lastEncoderPositions[e]) {
         anyMultiplierChanged = true;
-        Serial.print("DETECTED: Encoder ");
-        Serial.print(e);
-        Serial.print(" changed from ");
-        Serial.print(lastEncoderPositions[e]);
-        Serial.print(" to ");
-        Serial.println(newPosition);
+        // Encoder change detection logging removed
         
         // Calculate the delta
         int32_t delta = newPosition - lastEncoderPositions[e];
