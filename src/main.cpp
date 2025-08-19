@@ -90,6 +90,22 @@ bool isLightCondition() {
           }
           Serial.println("Animation mode ENABLED - encoders reset to 1.0x multipliers");
           Serial.println("Turn encoders to scale animation parameters in real-time!");
+          
+          // Update encoder LEDs immediately to show multiplier colors (all should be green for 100%)
+          for (int i = 0; i < 4; i++) {
+            // Set all to green (100% multiplier) for now - proper colors will update when encoders change
+            pixels.setPixelColor(i, seesaw_NeoPixel::Color(0, 255, 0)); // Green = 100%
+          }
+          pixels.show();
+          
+          // Sync lastEncoderPositions to current hardware positions to start fresh
+          for (int i = 0; i < 4; i++) {
+            lastEncoderPositions[i] = encoders.getEncoderPosition(i);
+            Serial.print("Synced encoder ");
+            Serial.print(i);
+            Serial.print(" to HW position: ");
+            Serial.println(lastEncoderPositions[i]);
+          }
         } else {
           Serial.println("Animation mode DISABLED - returning to manual encoder control");
         }
@@ -108,16 +124,32 @@ bool isLightCondition() {
       // Add current encoder values and animation mode status
       Serial.print(", mode:");
       Serial.print(animationMode ? "ANIM" : "MANUAL");
-      Serial.print(", encoders: [");
-      Serial.print("Flow:");
-      Serial.print(particleSystem.getFlow(), 2);
-      Serial.print(" SpawnRate:");
-      Serial.print(particleSystem.getSpawnRate(), 2);
-      Serial.print(" Chaos:");
-      Serial.print(particleSystem.getChaos(), 2);
-      Serial.print(" Brightness:");
-      Serial.print(particleSystem.getBrightness(), 2);
-      Serial.println("])");
+      
+      if (animationMode) {
+        // In animation mode, show multiplier percentages
+        Serial.print(", multipliers: [");
+        Serial.print("Flow:");
+        Serial.print((int)(animationMultipliers[0] * 100));
+        Serial.print("% SpawnRate:");
+        Serial.print((int)(animationMultipliers[1] * 100));
+        Serial.print("% Chaos:");
+        Serial.print((int)(animationMultipliers[2] * 100));
+        Serial.print("% Brightness:");
+        Serial.print((int)(animationMultipliers[3] * 100));
+        Serial.println("%])");
+      } else {
+        // In manual mode, show actual parameter values
+        Serial.print(", encoders: [");
+        Serial.print("Flow:");
+        Serial.print(particleSystem.getFlow(), 2);
+        Serial.print(" SpawnRate:");
+        Serial.print(particleSystem.getSpawnRate(), 2);
+        Serial.print(" Chaos:");
+        Serial.print(particleSystem.getChaos(), 2);
+        Serial.print(" Brightness:");
+        Serial.print(particleSystem.getBrightness(), 2);
+        Serial.println("])");
+      }
       lastLogTime = currentTime;
     }
     
@@ -177,13 +209,61 @@ void updateEncoders() {
   // Update encoders every 50ms to avoid overwhelming I2C
   if (currentTime - lastEncoderUpdate < 50) return;
   
+  // Debug: confirm this function is being called
+  static unsigned long lastFunctionCallLog = 0;
+  if (currentTime - lastFunctionCallLog > 1000) {
+    Serial.print("updateEncoders() called - mode: ");
+    Serial.print(animationMode ? "ANIM" : "MANUAL");
+    Serial.print(", time: ");
+    Serial.println(currentTime);
+    lastFunctionCallLog = currentTime;
+  }
+  
   // In animation mode, encoders control multipliers instead of direct values
   if (animationMode) {
     // Check for encoder changes to update multipliers
+    bool anyMultiplierChanged = false;
+    
     for (int e = 0; e < 4; e++) {
       int32_t newPosition = encoders.getEncoderPosition(e);
       
+      // Debug: continuously log encoder positions for troubleshooting
+      static unsigned long lastDebugTime = 0;
+      if (currentTime - lastDebugTime > 500 && e == 0) { // Every 500ms for more frequent debugging
+        Serial.print("Animation encoder debug - HW: [");
+        for (int i = 0; i < 4; i++) {
+          Serial.print(encoders.getEncoderPosition(i));
+          if (i < 3) Serial.print(",");
+        }
+        Serial.print("], Last: [");
+        for (int i = 0; i < 4; i++) {
+          Serial.print(lastEncoderPositions[i]);
+          if (i < 3) Serial.print(",");
+        }
+        Serial.print("], Virtual: [");
+        for (int i = 0; i < 4; i++) {
+          Serial.print(virtualEncoderPositions[i], 1);
+          if (i < 3) Serial.print(",");
+        }
+        Serial.print("], Mult: [");
+        for (int i = 0; i < 4; i++) {
+          Serial.print((int)(animationMultipliers[i] * 100));
+          Serial.print("%");
+          if (i < 3) Serial.print(",");
+        }
+        Serial.println("]");
+        lastDebugTime = currentTime;
+      }
+      
       if (newPosition != lastEncoderPositions[e]) {
+        anyMultiplierChanged = true;
+        Serial.print("DETECTED: Encoder ");
+        Serial.print(e);
+        Serial.print(" changed from ");
+        Serial.print(lastEncoderPositions[e]);
+        Serial.print(" to ");
+        Serial.println(newPosition);
+        
         // Calculate the delta
         int32_t delta = newPosition - lastEncoderPositions[e];
         lastEncoderPositions[e] = newPosition;
@@ -201,7 +281,6 @@ void updateEncoders() {
         // Update encoder LED to show multiplier value
         float colorNorm = multiplier / 2.0; // Map 0.0-2.0 to 0.0-1.0 for color
         pixels.setPixelColor(e, getParameterColor(e, colorNorm, 0.0, 1.0));
-        pixels.show();
         
         // More detailed logging for animation multipliers
         Serial.print("Animation Multiplier ");
@@ -221,6 +300,11 @@ void updateEncoders() {
         Serial.print(delta);
         Serial.println(")");
       }
+    }
+    
+    // Update all encoder LEDs if any multiplier changed
+    if (anyMultiplierChanged) {
+      pixels.show();
     }
     
     lastEncoderUpdate = currentTime;
@@ -415,12 +499,8 @@ void updateAnimatedParameters() {
   finalBrightness = constrain(finalBrightness, 0.0f, 1.0f); // Keep within valid range
   particleSystem.setBrightness(finalBrightness);
   
-  // Update encoder LEDs to show final animated values for visual feedback
-  pixels.setPixelColor(0, getParameterColor(0, (finalFlow + 1.0f) / 2.0f, 0.0, 1.0));
-  pixels.setPixelColor(1, getParameterColor(1, finalSpawnRate, 0.0, 1.0));
-  pixels.setPixelColor(2, getParameterColor(2, finalChaos, 0.0, 1.0));
-  pixels.setPixelColor(3, getParameterColor(3, finalBrightness, 0.0, 1.0));
-  pixels.show();
+  // Don't update encoder LEDs here - let encoder multiplier changes handle that
+  // The encoder LEDs should show multiplier values, not final parameter values
 }
 
 //------------------------------------------------
@@ -552,6 +632,7 @@ void loop() {
   // Update parameters - either animated or manual encoder control
   if (animationMode) {
     updateAnimatedParameters();
+    updateEncoders(); // Also check encoders for multiplier changes in animation mode
   } else {
     // Handle encoder input for parameter adjustments
     updateEncoders();
