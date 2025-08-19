@@ -89,8 +89,9 @@ bool isLightCondition() {
             virtualEncoderPositions[i] = 0.0; // Reset virtual encoder positions to center
           }
           Serial.println("Animation mode ENABLED - encoders reset to 1.0x multipliers");
+          Serial.println("Turn encoders to scale animation parameters in real-time!");
         } else {
-          Serial.println("Animation mode DISABLED");
+          Serial.println("Animation mode DISABLED - returning to manual encoder control");
         }
       }
     }
@@ -103,7 +104,20 @@ bool isLightCondition() {
       Serial.print(lastState ? "LIGHT" : "DARK");
       Serial.print(", active particles: ");
       Serial.print(particleSystem.getActiveCount());
-      Serial.println(")");
+      
+      // Add current encoder values and animation mode status
+      Serial.print(", mode:");
+      Serial.print(animationMode ? "ANIM" : "MANUAL");
+      Serial.print(", encoders: [");
+      Serial.print("Flow:");
+      Serial.print(particleSystem.getFlow(), 2);
+      Serial.print(" SpawnRate:");
+      Serial.print(particleSystem.getSpawnRate(), 2);
+      Serial.print(" Chaos:");
+      Serial.print(particleSystem.getChaos(), 2);
+      Serial.print(" Brightness:");
+      Serial.print(particleSystem.getBrightness(), 2);
+      Serial.println("])");
       lastLogTime = currentTime;
     }
     
@@ -189,12 +203,22 @@ void updateEncoders() {
         pixels.setPixelColor(e, getParameterColor(e, colorNorm, 0.0, 1.0));
         pixels.show();
         
+        // More detailed logging for animation multipliers
         Serial.print("Animation Multiplier ");
         Serial.print(e);
-        Serial.print(": ");
+        Serial.print(" (");
+        switch(e) {
+          case 0: Serial.print("Flow"); break;
+          case 1: Serial.print("SpawnRate"); break;
+          case 2: Serial.print("Chaos"); break;
+          case 3: Serial.print("Brightness"); break;
+        }
+        Serial.print("): ");
         Serial.print(multiplier, 2);
         Serial.print("x (pos: ");
         Serial.print(newVirtualPosition, 1);
+        Serial.print(", delta: ");
+        Serial.print(delta);
         Serial.println(")");
       }
     }
@@ -430,10 +454,15 @@ void setup() {
       
       // Get starting encoder positions and enable interrupts
       unsigned long initTime = millis();
+      // Set virtual encoder positions to match ParticleSystem defaults
+      virtualEncoderPositions[0] = 8.0;   // Flow: 0.8 → pos 8.0
+      virtualEncoderPositions[1] = -4.0;  // SpawnRate: 0.3 → pos -4.0  
+      virtualEncoderPositions[2] = -10.0; // Chaos: 0.0 → pos -10.0
+      virtualEncoderPositions[3] = -7.0;  // Brightness: 0.15 → pos -7.0
+      
       for (int e = 0; e < 4; e++) {
         encoderPositions[e] = encoders.getEncoderPosition(e);
         lastEncoderPositions[e] = encoderPositions[e];
-        virtualEncoderPositions[e] = 0.0; // Start all virtual encoders at center
         lastEncoderChangeTime[e] = initTime;
         encoders.enableEncoderInterrupt(e);
         Serial.print("Encoder ");

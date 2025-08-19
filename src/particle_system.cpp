@@ -3,11 +3,11 @@
 ParticleSystem::ParticleSystem(int numStrips, int ledsPerStrip) 
   : numStrips(numStrips), ledsPerStrip(ledsPerStrip) {
   
-  // Set default normalized parameter values
-  flowControl = 0.0;        // No flow initially
-  spawnRateParam = 0.5;     // Medium spawn rate
-  chaosLevel = 0.2;         // Slight chaos for interest
-  brightness = 0.8;         // Bright by default
+  // Set default normalized parameter values (from latest user settings)
+  flowControl = 0.8;        // Right flow (from encoder pos 8.00)
+  spawnRateParam = 0.3;     // Medium spawn rate (from encoder pos -4.00) 
+  chaosLevel = 0.0;         // Ordered (from encoder pos -10.00)
+  brightness = 0.15;        // Dim (from encoder pos -7.00)
   twinkleIntensity = 0.5;   // Medium twinkle
   maxParticles = 6;         // Maximum concurrent particles
   
