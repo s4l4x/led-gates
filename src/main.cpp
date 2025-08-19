@@ -38,6 +38,7 @@ const int32_t ENCODER_MAX = 10;
 // Animation system
 bool animationMode = false;  // Toggle between manual encoder control and animation
 unsigned long animationStartTime = 0;
+float animationMultipliers[4] = {1.0, 1.0, 1.0, 1.0}; // Encoder multipliers for animation mode
 
 // Create particle system instance
 ParticleSystem particleSystem(NUM_STRIPS, ledsPerStrip);
@@ -82,7 +83,12 @@ bool isLightCondition() {
         animationMode = !animationMode;
         if (animationMode) {
           animationStartTime = millis();
-          Serial.println("Animation mode ENABLED");
+          // Reset all multipliers to 1.0x (center position)
+          for (int i = 0; i < 4; i++) {
+            animationMultipliers[i] = 1.0;
+            virtualEncoderPositions[i] = 0.0; // Reset virtual encoder positions to center
+          }
+          Serial.println("Animation mode ENABLED - encoders reset to 1.0x multipliers");
         } else {
           Serial.println("Animation mode DISABLED");
         }
@@ -157,8 +163,42 @@ void updateEncoders() {
   // Update encoders every 50ms to avoid overwhelming I2C
   if (currentTime - lastEncoderUpdate < 50) return;
   
-  // Skip manual encoder control when in animation mode
+  // In animation mode, encoders control multipliers instead of direct values
   if (animationMode) {
+    // Check for encoder changes to update multipliers
+    for (int e = 0; e < 4; e++) {
+      int32_t newPosition = encoders.getEncoderPosition(e);
+      
+      if (newPosition != lastEncoderPositions[e]) {
+        // Calculate the delta
+        int32_t delta = newPosition - lastEncoderPositions[e];
+        lastEncoderPositions[e] = newPosition;
+        
+        // Apply delta to virtual position with clamping
+        float newVirtualPosition = virtualEncoderPositions[e] + delta;
+        newVirtualPosition = constrain(newVirtualPosition, (float)ENCODER_MIN, (float)ENCODER_MAX);
+        virtualEncoderPositions[e] = newVirtualPosition;
+        
+        // Map encoder position to multiplier range (0.0 to 2.0, with 1.0 at center)
+        float multiplier = 1.0 + (newVirtualPosition / 10.0); // -10→0.0x, 0→1.0x, +10→2.0x
+        multiplier = constrain(multiplier, 0.0, 2.0);
+        animationMultipliers[e] = multiplier;
+        
+        // Update encoder LED to show multiplier value
+        float colorNorm = multiplier / 2.0; // Map 0.0-2.0 to 0.0-1.0 for color
+        pixels.setPixelColor(e, getParameterColor(e, colorNorm, 0.0, 1.0));
+        pixels.show();
+        
+        Serial.print("Animation Multiplier ");
+        Serial.print(e);
+        Serial.print(": ");
+        Serial.print(multiplier, 2);
+        Serial.print("x (pos: ");
+        Serial.print(newVirtualPosition, 1);
+        Serial.println(")");
+      }
+    }
+    
     lastEncoderUpdate = currentTime;
     return;
   }
@@ -322,32 +362,40 @@ void updateAnimatedParameters() {
   // Flow Control (-1.0 to +1.0) - 20 second cycle
   uint16_t flowTime = (currentTime * 255) / 20000;
   uint8_t flowCosine = fastCosineCalc(flowTime);
-  float animatedFlow = (flowCosine - 127.5f) / 127.5f; // Map 0-255 to -1.0 to +1.0
-  particleSystem.setFlow(animatedFlow);
+  float baseFlow = (flowCosine - 127.5f) / 127.5f; // Map 0-255 to -1.0 to +1.0
+  float finalFlow = baseFlow * animationMultipliers[0]; // Apply multiplier
+  finalFlow = constrain(finalFlow, -1.0f, 1.0f); // Keep within valid range
+  particleSystem.setFlow(finalFlow);
   
   // Spawn Rate (0.0 to 1.0) - 12 second cycle  
   uint16_t spawnTime = (currentTime * 255) / 12000;
   uint8_t spawnCosine = fastCosineCalc(spawnTime);
-  float animatedSpawnRate = spawnCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
-  particleSystem.setSpawnRate(animatedSpawnRate);
+  float baseSpawnRate = spawnCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
+  float finalSpawnRate = baseSpawnRate * animationMultipliers[1]; // Apply multiplier
+  finalSpawnRate = constrain(finalSpawnRate, 0.0f, 1.0f); // Keep within valid range
+  particleSystem.setSpawnRate(finalSpawnRate);
   
   // Chaos (0.0 to 1.0) - 30 second cycle (longest)
   uint16_t chaosTime = (currentTime * 255) / 30000;
   uint8_t chaosCosine = fastCosineCalc(chaosTime);
-  float animatedChaos = chaosCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
-  particleSystem.setChaos(animatedChaos);
+  float baseChaos = chaosCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
+  float finalChaos = baseChaos * animationMultipliers[2]; // Apply multiplier
+  finalChaos = constrain(finalChaos, 0.0f, 1.0f); // Keep within valid range
+  particleSystem.setChaos(finalChaos);
   
   // Brightness (0.0 to 1.0) - 8 second cycle (fastest)
   uint16_t brightnessTime = (currentTime * 255) / 8000;
   uint8_t brightnessCosine = fastCosineCalc(brightnessTime);
-  float animatedBrightness = brightnessCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
-  particleSystem.setBrightness(animatedBrightness);
+  float baseBrightness = brightnessCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
+  float finalBrightness = baseBrightness * animationMultipliers[3]; // Apply multiplier
+  finalBrightness = constrain(finalBrightness, 0.0f, 1.0f); // Keep within valid range
+  particleSystem.setBrightness(finalBrightness);
   
-  // Update encoder LEDs to show animated values for visual feedback
-  pixels.setPixelColor(0, getParameterColor(0, (animatedFlow + 1.0f) / 2.0f, 0.0, 1.0));
-  pixels.setPixelColor(1, getParameterColor(1, animatedSpawnRate, 0.0, 1.0));
-  pixels.setPixelColor(2, getParameterColor(2, animatedChaos, 0.0, 1.0));
-  pixels.setPixelColor(3, getParameterColor(3, animatedBrightness, 0.0, 1.0));
+  // Update encoder LEDs to show final animated values for visual feedback
+  pixels.setPixelColor(0, getParameterColor(0, (finalFlow + 1.0f) / 2.0f, 0.0, 1.0));
+  pixels.setPixelColor(1, getParameterColor(1, finalSpawnRate, 0.0, 1.0));
+  pixels.setPixelColor(2, getParameterColor(2, finalChaos, 0.0, 1.0));
+  pixels.setPixelColor(3, getParameterColor(3, finalBrightness, 0.0, 1.0));
   pixels.show();
 }
 
