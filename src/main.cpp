@@ -35,6 +35,10 @@ unsigned long lastEncoderChangeTime[4] = {0, 0, 0, 0}; // Timing for speed calcu
 const int32_t ENCODER_MIN = -10;
 const int32_t ENCODER_MAX = 10;
 
+// Animation system
+bool animationMode = false;  // Toggle between manual encoder control and animation
+unsigned long animationStartTime = 0;
+
 // Create particle system instance
 ParticleSystem particleSystem(NUM_STRIPS, ledsPerStrip);
 
@@ -65,13 +69,24 @@ bool isLightCondition() {
       newState = false; // Light to Dark
     }
     
-    // Log state changes
+    // Log state changes and handle animation toggle
     if (newState != lastState) {
       Serial.print("Light condition changed: ");
       Serial.print(newState ? "LIGHT" : "DARK");
       Serial.print(" (sensor value: ");
       Serial.print(sensorValue);
       Serial.println(")");
+      
+      // Toggle animation mode when going from light to dark
+      if (!newState) { // Light to dark transition
+        animationMode = !animationMode;
+        if (animationMode) {
+          animationStartTime = millis();
+          Serial.println("Animation mode ENABLED");
+        } else {
+          Serial.println("Animation mode DISABLED");
+        }
+      }
     }
     
     // Log sensor value every 5 seconds for monitoring
@@ -141,6 +156,12 @@ void updateEncoders() {
   
   // Update encoders every 50ms to avoid overwhelming I2C
   if (currentTime - lastEncoderUpdate < 50) return;
+  
+  // Skip manual encoder control when in animation mode
+  if (animationMode) {
+    lastEncoderUpdate = currentTime;
+    return;
+  }
   
   bool anyChanged = false;
   
@@ -285,6 +306,52 @@ void updateEncoders() {
 }
 
 //------------------------------------------------
+// ANIMATION FUNCTIONS  
+//------------------------------------------------
+
+// Calculate animated parameter values using cosine waves
+void updateAnimatedParameters() {
+  if (!animationMode) return;
+  
+  unsigned long currentTime = millis() - animationStartTime;
+  
+  // Different animation frequencies for each parameter:
+  // Flow: 20 second cycle, Spawn Rate: 12 second cycle, 
+  // Chaos: 30 second cycle, Brightness: 8 second cycle
+  
+  // Flow Control (-1.0 to +1.0) - 20 second cycle
+  uint16_t flowTime = (currentTime * 255) / 20000;
+  uint8_t flowCosine = fastCosineCalc(flowTime);
+  float animatedFlow = (flowCosine - 127.5f) / 127.5f; // Map 0-255 to -1.0 to +1.0
+  particleSystem.setFlow(animatedFlow);
+  
+  // Spawn Rate (0.0 to 1.0) - 12 second cycle  
+  uint16_t spawnTime = (currentTime * 255) / 12000;
+  uint8_t spawnCosine = fastCosineCalc(spawnTime);
+  float animatedSpawnRate = spawnCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
+  particleSystem.setSpawnRate(animatedSpawnRate);
+  
+  // Chaos (0.0 to 1.0) - 30 second cycle (longest)
+  uint16_t chaosTime = (currentTime * 255) / 30000;
+  uint8_t chaosCosine = fastCosineCalc(chaosTime);
+  float animatedChaos = chaosCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
+  particleSystem.setChaos(animatedChaos);
+  
+  // Brightness (0.0 to 1.0) - 8 second cycle (fastest)
+  uint16_t brightnessTime = (currentTime * 255) / 8000;
+  uint8_t brightnessCosine = fastCosineCalc(brightnessTime);
+  float animatedBrightness = brightnessCosine / 255.0f; // Map 0-255 to 0.0 to 1.0
+  particleSystem.setBrightness(animatedBrightness);
+  
+  // Update encoder LEDs to show animated values for visual feedback
+  pixels.setPixelColor(0, getParameterColor(0, (animatedFlow + 1.0f) / 2.0f, 0.0, 1.0));
+  pixels.setPixelColor(1, getParameterColor(1, animatedSpawnRate, 0.0, 1.0));
+  pixels.setPixelColor(2, getParameterColor(2, animatedChaos, 0.0, 1.0));
+  pixels.setPixelColor(3, getParameterColor(3, animatedBrightness, 0.0, 1.0));
+  pixels.show();
+}
+
+//------------------------------------------------
 // SETUP
 //------------------------------------------------
 void setup() {
@@ -402,11 +469,16 @@ void loop() {
     lastFrameTime = currentTime;
   }
   
-  // Read optical sensor and log values (currently for monitoring only)
+  // Read optical sensor and log values (also handles animation toggle)
   isLightCondition();
 
-  // Handle encoder input for parameter adjustments
-  updateEncoders();
+  // Update parameters - either animated or manual encoder control
+  if (animationMode) {
+    updateAnimatedParameters();
+  } else {
+    // Handle encoder input for parameter adjustments
+    updateEncoders();
+  }
   
   // Optionally yield to other processes or do other non-time-critical work here
 }
